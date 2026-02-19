@@ -1,0 +1,22 @@
+FEDERATED MODEL EVALUATION REPORT
+============================================================
+
+Test Set: Merged Client_1 to Client_5 test.csv
+Total Samples: 200,000
+Fraud Rate: 0.0129
+
+PERFORMANCE METRICS
+------------------------------------------------------------
+ACCURACY       : 0.7466
+PRECISION      : 0.0392
+RECALL         : 0.7888
+F1_SCORE       : 0.0746
+AUC_ROC        : 0.8487
+
+FRAUD DETECTION
+------------------------------------------------------------
+Frauds Caught: 2043/2590 (78.9%)
+
+CONFUSION MATRIX
+TN: 147,284 | FP: 50,126
+FN: 547 | TP: 2,043

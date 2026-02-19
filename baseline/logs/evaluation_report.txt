@@ -1,0 +1,7 @@
+
+NOTE:
+-----
+This training script uses centralized per-client TRAIN splits.
+The internal "test" results shown here are derived from the VALIDATION set
+and are intended only for diagnostics and threshold tuning.
+Final unbiased evaluation is performed separately using unseen test data.

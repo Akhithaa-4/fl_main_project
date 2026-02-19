@@ -1,0 +1,20 @@
+{
+    "model": "Centralized XGBoost",
+    "test_samples": 200000,
+    "fraud_rate": 0.01295,
+    "threshold": 0.7132791876792908,
+    "metrics": {
+        "accuracy": 0.88618,
+        "precision": 0.08075644222776393,
+        "recall": 0.7501930501930502,
+        "f1_score": 0.14581613508442776,
+        "roc_auc": 0.9089519577759788,
+        "pr_auc": 0.25549476017340755
+    },
+    "confusion_matrix": {
+        "tn": 175293,
+        "fp": 22117,
+        "fn": 647,
+        "tp": 1943
+    }
+}

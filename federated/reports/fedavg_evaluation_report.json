@@ -1,0 +1,17 @@
+{
+    "model": "FedAvg Round 19",
+    "test_samples": 40000,
+    "fraud_rate": 0.01295,
+    "threshold": 0.4,
+    "metrics": {
+        "accuracy": 0.7594,
+        "precision": 0.043513134148786846,
+        "recall": 0.8378378378378378,
+        "f1_score": 0.08272969881814717,
+        "auc_roc": 0.8737765550363696
+    },
+    "fraud_detected": {
+        "caught": 434,
+        "total_fraud": 518
+    }
+}

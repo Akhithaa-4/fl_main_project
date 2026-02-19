@@ -1,0 +1,25 @@
+{
+    "model": "FedAvg (Best Model)",
+    "test_set": "Merged from Client_1 to Client_5 test.csv",
+    "test_samples": 200000,
+    "fraud_rate": 0.01295,
+    "threshold": 0.4,
+    "metrics": {
+        "accuracy": 0.746635,
+        "precision": 0.03916118767850639,
+        "recall": 0.7888030888030888,
+        "f1_score": 0.07461787103489838,
+        "auc_roc": 0.8487384623147756
+    },
+    "fraud_detection": {
+        "caught": 2043,
+        "total_fraud": 2590,
+        "catch_rate": 0.7888030888030888
+    },
+    "confusion_matrix": {
+        "TN": 147284,
+        "FP": 50126,
+        "FN": 547,
+        "TP": 2043
+    }
+}

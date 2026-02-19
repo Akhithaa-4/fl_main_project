@@ -1,0 +1,14 @@
+FEDERATED MODEL EVALUATION REPORT
+==================================================
+Test Samples : 40000
+Fraud Rate   : 0.0129
+
+Performance Metrics
+------------------------------
+ACCURACY    : 0.7594
+PRECISION   : 0.0435
+RECALL      : 0.8378
+F1_SCORE    : 0.0827
+AUC_ROC     : 0.8738
+
+Fraud Detected: 434/518
