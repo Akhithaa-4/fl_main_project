@@ -1,20 +1,21 @@
 {
-    "model": "Centralized XGBoost",
+    "model": "Baseline Centralized XGBoost",
+    "evaluation_mode": "merged_global",
     "test_samples": 200000,
     "fraud_rate": 0.01295,
-    "threshold": 0.7132791876792908,
+    "threshold": 0.4,
     "metrics": {
-        "accuracy": 0.88618,
-        "precision": 0.08075644222776393,
-        "recall": 0.7501930501930502,
-        "f1_score": 0.14581613508442776,
-        "roc_auc": 0.9089519577759788,
-        "pr_auc": 0.25549476017340755
+        "accuracy": 0.925685,
+        "precision": 0.07204128600320803,
+        "recall": 0.39884169884169884,
+        "f1_score": 0.12203910449524484,
+        "roc_auc": 0.8279667084497133,
+        "pr_auc": 0.10810906739551986
     },
     "confusion_matrix": {
-        "tn": 175293,
-        "fp": 22117,
-        "fn": 647,
-        "tp": 1943
+        "tn": 184104,
+        "fp": 13306,
+        "fn": 1557,
+        "tp": 1033
     }
 }

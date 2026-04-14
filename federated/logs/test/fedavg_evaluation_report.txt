@@ -1,22 +1,95 @@
 FEDERATED MODEL EVALUATION REPORT
-============================================================
+======================================================================
 
-Test Set: Merged Client_1 to Client_5 test.csv
-Total Samples: 200,000
-Fraud Rate: 0.0129
+Model File   : C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\federated\best_fedavg_model.json
+Scaler File  : C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\federated\fedavg_production_scaler.pkl
+Test Samples : 200000
+Fraud Rate   : 0.012950
+Features     : 31
 
-PERFORMANCE METRICS
-------------------------------------------------------------
-ACCURACY       : 0.7466
-PRECISION      : 0.0392
-RECALL         : 0.7888
-F1_SCORE       : 0.0746
-AUC_ROC        : 0.8487
+FIXED THRESHOLD RESULT (0.40)
+----------------------------------------
+ACCURACY            : 0.696790
+PRECISION           : 0.034929
+RECALL              : 0.841699
+F1_SCORE            : 0.067075
+ROC_AUC             : 0.850050
+PR_AUC              : 0.114456
+AVERAGE_PRECISION   : 0.114781
+SPECIFICITY         : 0.694889
+FALSE_POSITIVE_RATE : 0.305111
+FALSE_NEGATIVE_RATE : 0.158301
+TN: 137178 FP: 60232 FN: 410 TP: 2180
 
-FRAUD DETECTION
-------------------------------------------------------------
-Frauds Caught: 2043/2590 (78.9%)
+AUTO THRESHOLD RESULT (BEST F1)
+----------------------------------------
+BEST_F1_THRESHOLD    : 0.739259
+ACCURACY            : 0.973455
+PRECISION           : 0.154335
+RECALL              : 0.234363
+F1_SCORE            : 0.186111
+ROC_AUC             : 0.850050
+PR_AUC              : 0.114456
+AVERAGE_PRECISION   : 0.114781
+SPECIFICITY         : 0.983152
+FALSE_POSITIVE_RATE : 0.016848
+FALSE_NEGATIVE_RATE : 0.765637
+TN: 194084 FP: 3326 FN: 1983 TP: 607
 
-CONFUSION MATRIX
-TN: 147,284 | FP: 50,126
-FN: 547 | TP: 2,043
+AUTO THRESHOLD RESULT (YOUDEN)
+----------------------------------------
+BEST_YOUDEN_THRESHOLD: 0.402613
+ACCURACY            : 0.700460
+PRECISION           : 0.035254
+RECALL              : 0.839382
+F1_SCORE            : 0.067667
+ROC_AUC             : 0.850050
+PR_AUC              : 0.114456
+AVERAGE_PRECISION   : 0.114781
+SPECIFICITY         : 0.698637
+FALSE_POSITIVE_RATE : 0.301363
+FALSE_NEGATIVE_RATE : 0.160618
+TN: 137918 FP: 59492 FN: 416 TP: 2174
+
+PER-CLIENT DIAGNOSTICS
+----------------------------------------
+Client       : Client_1
+Samples      : 60000
+Fraud Rate   : 0.020000
+Fixed Acc    : 0.751467
+Tuned Acc    : 0.959550
+ROC-AUC      : 0.846644
+Best F1 Thr  : 0.682849
+
+Client       : Client_2
+Samples      : 50000
+Fraud Rate   : 0.015000
+Fixed Acc    : 0.676220
+Tuned Acc    : 0.960860
+ROC-AUC      : 0.875593
+Best F1 Thr  : 0.711140
+
+Client       : Client_3
+Samples      : 40000
+Fraud Rate   : 0.010000
+Fixed Acc    : 0.669075
+Tuned Acc    : 0.964275
+ROC-AUC      : 0.861413
+Best F1 Thr  : 0.718275
+
+Client       : Client_4
+Samples      : 30000
+Fraud Rate   : 0.006000
+Fixed Acc    : 0.676867
+Tuned Acc    : 0.968367
+ROC-AUC      : 0.888265
+Best F1 Thr  : 0.715145
+
+Client       : Client_5
+Samples      : 20000
+Fraud Rate   : 0.003000
+Fixed Acc    : 0.669500
+Tuned Acc    : 0.995950
+ROC-AUC      : 0.784846
+Best F1 Thr  : 0.837367
+

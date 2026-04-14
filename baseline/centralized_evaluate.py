@@ -35,7 +35,7 @@ os.makedirs(LOGS_DIR, exist_ok=True)
 MODEL_PATH = os.path.join(MODEL_DIR, "xgb_fraud_advanced.pkl")
 SCALER_PATH = os.path.join(MODEL_DIR, "scaler.pkl")
 
-THRESHOLD = None  # If None → auto-optimize on test PR curve (report clearly)
+THRESHOLD = 0.40  # If None → auto-optimize on test PR curve (report clearly)
 
 print("\n" + "=" * 80)
 print("CENTRALIZED MODEL EVALUATION (UNSEEN TEST DATA)")

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fraud Detection Model Comparison</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg:#f7f6f2; --surface:#fcfbf8; --surface-2:#f0ece6; --text:#25221d; --muted:#6f6b64; --border:#d8d3cb;
+      --baseline:#275f8e; --federated:#01696f; --advanced:#7a39bb; --good:#2f7d32;
+      --radius-lg:20px; --shadow:0 12px 30px rgba(0,0,0,.06);
+    }
+    [data-theme="dark"] {
+      --bg:#171614; --surface:#1d1c1a; --surface-2:#26231f; --text:#ece6dd; --muted:#b2aba1; --border:#3b3835;
+      --baseline:#79a8d3; --federated:#58a39f; --advanced:#b792df; --good:#80ca74; --shadow:0 12px 30px rgba(0,0,0,.28);
+    }
+    *{box-sizing:border-box} body{margin:0;font-family:Inter,sans-serif;background:var(--bg);color:var(--text)}
+    .wrap{max-width:1320px;margin:auto;padding:24px}
+    .top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:18px}
+    .title h1{margin:0 0 10px;font-size:clamp(2rem,4vw,3.3rem);line-height:1.02}
+    .title p{margin:0;color:var(--muted);max-width:72ch;line-height:1.6}
+    .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .btn,.status{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:12px 14px;border-radius:999px;font:inherit}
+    .btn{cursor:pointer;min-height:44px}.status{color:var(--muted)}
+    .grid,.grid2,.grid3{display:grid;gap:16px}.grid{grid-template-columns:1.15fr .85fr}.grid2{grid-template-columns:repeat(4,1fr)}.grid3{grid-template-columns:repeat(2,1fr)}
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;box-shadow:var(--shadow)}
+    .hero{background:linear-gradient(180deg, color-mix(in srgb, var(--federated) 6%, var(--surface)), var(--surface))}
+    .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+    .hero h2,.card h3{margin:0 0 10px}.hero p,.small{color:var(--muted);line-height:1.6}
+    .chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.chip{background:var(--surface-2);border:1px solid var(--border);padding:8px 12px;border-radius:999px;color:var(--muted);font-size:14px}
+    .kpi .tag{display:inline-flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--muted);font-size:14px}.dot{width:10px;height:10px;border-radius:50%}.b{background:var(--baseline)}.f{background:var(--federated)}.a{background:var(--advanced)}
+    .num{font-size:clamp(1.6rem,3vw,2.4rem);font-weight:800}.lbl{color:var(--muted);font-size:14px;margin-top:6px}
+    table{width:100%;border-collapse:collapse;font-size:14px} th,td{padding:12px 10px;border-bottom:1px solid var(--border);text-align:left} th{color:var(--muted);font-weight:600}
+    .best{color:var(--good);font-weight:700}
+    canvas{width:100%!important;height:320px!important}
+    ul{margin:0;padding-left:18px;color:var(--muted)} li{margin:0 0 10px}
+    @media (max-width:1000px){.grid,.grid2,.grid3{grid-template-columns:1fr}.top{flex-direction:column}canvas{height:280px!important}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div class="title">
+        <h1>Fraud Detection Model Comparison</h1>
+        <p>Comparative analysis of Baseline, FedAvg, and Advanced Federated models using evaluation metrics and confusion-matrix components.</p>
+      </div>
+      <div class="toolbar">
+        <div class="status" id="status">Loading data...</div>
+        <button class="btn" id="refreshBtn">Refresh</button>
+        <button class="btn" id="autoBtn">Auto Refresh: Off</button>
+        <button class="btn" id="themeBtn">Theme</button>
+      </div>
+    </header>
+
+    <section class="grid">
+      <article class="card hero">
+        <div class="eyebrow">Model overview</div>
+        <h2 id="heroTitle">Comparative performance summary</h2>
+        <p id="heroText">Dashboard view of evaluation outputs for the three model variants.</p>
+        <div class="chips">
+          <span class="chip">Baseline</span>
+          <span class="chip">FedAvg</span>
+          <span class="chip">Advanced Federated</span>
+          <span class="chip" id="lastUpdatedChip">Last updated: --</span>
+        </div>
+      </article>
+      <article class="card">
+        <div class="eyebrow">Data source</div>
+        <ul>
+          <li>Baseline evaluation report</li>
+          <li>FedAvg evaluation report</li>
+          <li>Advanced federated evaluation report</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="grid2" style="margin-top:16px">
+      <article class="card kpi"><div class="tag"><span class="dot b"></span>Baseline</div><div class="num" id="baselineAcc">--</div><div class="lbl">Accuracy</div></article>
+      <article class="card kpi"><div class="tag"><span class="dot f"></span>FedAvg</div><div class="num" id="fedRecall">--</div><div class="lbl">Recall</div></article>
+      <article class="card kpi"><div class="tag"><span class="dot a"></span>Advanced Federated</div><div class="num" id="advF1">--</div><div class="lbl">F1-score</div></article>
+      <article class="card kpi"><div class="tag"><span class="dot b"></span>Best Accuracy</div><div class="num" id="winnerBox" style="font-size:1.15rem">--</div><div class="lbl">Current leading model</div></article>
+    </section>
+
+    <section class="grid3" style="margin-top:16px">
+      <article class="card">
+        <h3>Metrics Comparison</h3>
+        <canvas id="metricsChart"></canvas>
+      </article>
+      <article class="card">
+        <h3>Confusion Matrix Components</h3>
+        <canvas id="cmChart"></canvas>
+      </article>
+    </section>
+
+    <section class="grid" style="margin-top:16px">
+      <article class="card">
+        <h3>Detailed Metrics Table</h3>
+        <table id="metricsTable">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Threshold</th>
+              <th>Accuracy</th>
+              <th>Precision</th>
+              <th>Recall</th>
+              <th>F1</th>
+              <th>ROC-AUC</th>
+              <th>PR-AUC</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </article>
+      <article class="card">
+        <h3>Highlights</h3>
+        <ul id="highlightsList">
+          <li>Loading performance summary...</li>
+        </ul>
+      </article>
+    </section>
+  </div>
+
+  <script>
+    const sources = {
+      baseline: './baseline/logs/test/evaluation_report.json',
+      federated: './federated/logs/test/fedavg_evaluation_report.json',
+      advanced: './adv_federated/logs/test/adv_fed_evaluation_merged.json'
+    };
+
+    let metricsChart = null;
+    let cmChart = null;
+    let autoTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+    const fmt = (v) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '--' : Number(v).toFixed(4);
+    const fmtPct = (v) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '--' : (Number(v) * 100).toFixed(2) + '%';
+
+    function setStatus(text) { $('status').textContent = text; }
+
+    async function fetchJson(path) {
+      const res = await fetch(path + '?ts=' + Date.now());
+      if (!res.ok) throw new Error(`Failed to load ${path} (${res.status})`);
+      return await res.json();
+    }
+
+    function normalizeBaseline(data) {
+      return { name:'Baseline', color:getComputedStyle(document.documentElement).getPropertyValue('--baseline').trim(), threshold:data.threshold, metrics:data.metrics, cm:data.confusion_matrix };
+    }
+    function normalizeFedAvg(data) {
+      const node = data.fixed_threshold_evaluation || data.best_youden_threshold_evaluation || data.best_f1_threshold_evaluation;
+      return { name:'FedAvg', color:getComputedStyle(document.documentElement).getPropertyValue('--federated').trim(), threshold:node.threshold, metrics:node.metrics, cm:node.confusion_matrix };
+    }
+    function normalizeAdvanced(data) {
+      return { name:'Advanced Federated', color:getComputedStyle(document.documentElement).getPropertyValue('--advanced').trim(), threshold:data.threshold, metrics:data.metrics, cm:data.confusion_matrix };
+    }
+
+    function buildTable(models) {
+      const tbody = document.querySelector('#metricsTable tbody');
+      tbody.innerHTML = '';
+      const best = {
+        accuracy: Math.max(...models.map(m => Number(m.metrics.accuracy))),
+        precision: Math.max(...models.map(m => Number(m.metrics.precision))),
+        recall: Math.max(...models.map(m => Number(m.metrics.recall))),
+        f1: Math.max(...models.map(m => Number(m.metrics.f1_score))),
+        roc: Math.max(...models.map(m => Number(m.metrics.roc_auc))),
+        pr: Math.max(...models.map(m => Number(m.metrics.pr_auc)))
+      };
+      for (const m of models) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${m.name}</td>
+          <td>${fmt(m.threshold)}</td>
+          <td class="${m.metrics.accuracy === best.accuracy ? 'best' : ''}">${fmt(m.metrics.accuracy)}</td>
+          <td class="${m.metrics.precision === best.precision ? 'best' : ''}">${fmt(m.metrics.precision)}</td>
+          <td class="${m.metrics.recall === best.recall ? 'best' : ''}">${fmt(m.metrics.recall)}</td>
+          <td class="${m.metrics.f1_score === best.f1 ? 'best' : ''}">${fmt(m.metrics.f1_score)}</td>
+          <td class="${m.metrics.roc_auc === best.roc ? 'best' : ''}">${fmt(m.metrics.roc_auc)}</td>
+          <td class="${m.metrics.pr_auc === best.pr ? 'best' : ''}">${fmt(m.metrics.pr_auc)}</td>`;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function buildCharts(models) {
+      const text = getComputedStyle(document.documentElement).getPropertyValue('--text').trim();
+      const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+      const grid = 'rgba(127,127,127,.15)';
+      if (metricsChart) metricsChart.destroy();
+      if (cmChart) cmChart.destroy();
+
+      metricsChart = new Chart($('metricsChart'), {
+        type: 'bar',
+        data: {
+          labels: ['Accuracy', 'Precision', 'Recall', 'F1', 'ROC-AUC', 'PR-AUC'],
+          datasets: models.map(m => ({ label: m.name, data: [m.metrics.accuracy, m.metrics.precision, m.metrics.recall, m.metrics.f1_score, m.metrics.roc_auc, m.metrics.pr_auc], backgroundColor: m.color, borderRadius: 8 }))
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: text } } }, scales: { x: { ticks: { color: muted }, grid: { color: grid } }, y: { min: 0, max: 1, ticks: { color: muted }, grid: { color: grid } } } }
+      });
+
+      cmChart = new Chart($('cmChart'), {
+        type: 'bar',
+        data: {
+          labels: ['TN', 'FP', 'FN', 'TP'],
+          datasets: models.map(m => ({ label: m.name, data: [m.cm.tn, m.cm.fp, m.cm.fn, m.cm.tp], backgroundColor: m.color, borderRadius: 8 }))
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: text } } }, scales: { x: { ticks: { color: muted }, grid: { color: grid } }, y: { ticks: { color: muted }, grid: { color: grid } } } }
+      });
+    }
+
+    function updateSummary(models) {
+      const bestAcc = [...models].sort((a,b)=>b.metrics.accuracy-a.metrics.accuracy)[0];
+      const bestRecall = [...models].sort((a,b)=>b.metrics.recall-a.metrics.recall)[0];
+      const bestF1 = [...models].sort((a,b)=>b.metrics.f1_score-a.metrics.f1_score)[0];
+
+      $('heroTitle').textContent = `${bestAcc.name} shows the highest accuracy`;
+      $('heroText').textContent = `Best recall: ${bestRecall.name} | Best F1-score: ${bestF1.name}`;
+      $('baselineAcc').textContent = fmtPct(models.find(m => m.name === 'Baseline')?.metrics.accuracy);
+      $('fedRecall').textContent = fmtPct(models.find(m => m.name === 'FedAvg')?.metrics.recall);
+      $('advF1').textContent = fmt(models.find(m => m.name === 'Advanced Federated')?.metrics.f1_score);
+      $('winnerBox').textContent = `${bestAcc.name} (${fmtPct(bestAcc.metrics.accuracy)})`;
+      $('lastUpdatedChip').textContent = 'Last updated: ' + new Date().toLocaleTimeString();
+
+      $('highlightsList').innerHTML = `
+        <li>${bestAcc.name} records the highest accuracy.</li>
+        <li>${bestRecall.name} records the highest recall.</li>
+        <li>${bestF1.name} records the highest F1-score.</li>
+        <li>The table highlights the best value in each metric column.</li>`;
+    }
+
+    async function loadDashboard() {
+      try {
+        setStatus('Loaded');
+        const [baselineRaw, fedRaw, advRaw] = await Promise.all([
+          fetchJson(sources.baseline),
+          fetchJson(sources.federated),
+          fetchJson(sources.advanced)
+        ]);
+        const models = [normalizeBaseline(baselineRaw), normalizeFedAvg(fedRaw), normalizeAdvanced(advRaw)];
+        updateSummary(models);
+        buildTable(models);
+        buildCharts(models);
+        setStatus('Loaded');
+      } catch (err) {
+        console.error(err);
+        setStatus('Data unavailable');
+        $('heroTitle').textContent = 'Unable to load evaluation reports';
+        $('heroText').textContent = err.message;
+      }
+    }
+
+    $('refreshBtn').addEventListener('click', loadDashboard);
+    $('autoBtn').addEventListener('click', () => {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; $('autoBtn').textContent = 'Auto Refresh: Off'; }
+      else { autoTimer = setInterval(loadDashboard, 5000); $('autoBtn').textContent = 'Auto Refresh: 5s'; loadDashboard(); }
+    });
+    $('themeBtn').addEventListener('click', () => {
+      const root = document.documentElement;
+      root.setAttribute('data-theme', root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      loadDashboard();
+    });
+
+    loadDashboard();
+  </script>
+</body>
+</html>

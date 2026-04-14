@@ -210,7 +210,7 @@ class FederatedServer:
         # Save Best Model
         if avg_rec > self.best_recall:
             self.best_recall = avg_rec
-            with open('federated/best_fedavg_model.json', 'w') as f:
+            with open('federated/models/best_fedavg_model.json', 'w') as f:
                 json.dump(self.global_weights, f)
             print("  ★ Best Model Saved (by Recall)")
 

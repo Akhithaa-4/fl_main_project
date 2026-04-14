@@ -2,7 +2,14 @@ import socket
 import json
 import numpy as np
 import time
+import os
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_DIR = os.path.join(BASE_DIR, "models")
+LOG_DIR = os.path.join(BASE_DIR, "logs")
+
+os.makedirs(MODEL_DIR, exist_ok=True)
+os.makedirs(LOG_DIR, exist_ok=True)
 # ---- SERVER STATE (for UI monitoring) ----
 server_status = "STOPPED"
 connected_banks = 0
@@ -298,7 +305,7 @@ class FederatedServer:
 
         if avg_rec > self.best_recall:
             self.best_recall = avg_rec
-            with open('adv_federated/model/best_fedavg_model.json', 'w') as f:
+            with open(os.path.join(MODEL_DIR, "best_fedavg_model.json"), 'w') as f:
                 json.dump(self.global_weights, f)
             print("  ★ Best Model Saved (by Recall)")
 
@@ -309,8 +316,8 @@ class FederatedServer:
             if not self.run_round():
                 break
 
-        with open('adv_federated/logs/fedavg_results.json', 'w') as f:
-            json.dump({'history': self.training_history}, f, indent=2)
+        with open(os.path.join(LOG_DIR, "fedavg_results.json"), 'w') as f:
+          json.dump({'history': self.training_history}, f, indent=2)
 
     def close(self):
         for s in self.client_sockets.values():
