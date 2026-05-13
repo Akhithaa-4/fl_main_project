@@ -74,7 +74,7 @@
       <article class="card">
         <div class="eyebrow">Expected file paths</div>
         <pre>baseline/logs/test/evaluation_report.json
-federated/logs/test/fedavg_evaluation_report.json
+federated/logs/test/evaluation_report.json
 adv_federated/logs/test/adv_fed_evaluation_merged.json</pre>
         <p class="small">Place this HTML file in your <code>FL_MAIN_PROJECT</code> root folder so these relative paths work directly with your current structure. If your files are elsewhere, update the <code>sources</code> object in the script. The baseline report contains metrics directly under <code>metrics</code>, while the FedAvg report contains multiple evaluation blocks, so this page uses <code>fixed_threshold_evaluation</code> by default. [file:4][file:2]</p>
       </article>
@@ -131,7 +131,7 @@ adv_federated/logs/test/adv_fed_evaluation_merged.json</pre>
   <script>
     const sources = {
       baseline: './baseline/logs/test/evaluation_report.json',
-      federated: './federated/logs/test/fedavg_evaluation_report.json',
+      federated: './federated/logs/test/evaluation_report.json',
       advanced: './adv_federated/logs/test/adv_fed_evaluation_merged.json'
     };
 
@@ -164,13 +164,12 @@ adv_federated/logs/test/adv_fed_evaluation_merged.json</pre>
     }
 
     function normalizeFedAvg(data) {
-      const node = data.fixed_threshold_evaluation || data.best_youden_threshold_evaluation || data.best_f1_threshold_evaluation;
       return {
         name: 'FedAvg',
         color: getComputedStyle(document.documentElement).getPropertyValue('--federated').trim(),
-        threshold: node.threshold,
-        metrics: node.metrics,
-        cm: node.confusion_matrix
+        threshold: data.threshold ?? null,
+        metrics: data.metrics ?? {},
+        cm: data.confusion_matrix ?? {}
       };
     }
 

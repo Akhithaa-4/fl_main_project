@@ -1,7 +1,15 @@
+XGBoost Fraud Detection Report
+==================================================
 
-NOTE:
------
-This training script uses centralized per-client TRAIN splits.
-The internal "test" results shown here are derived from the VALIDATION set
-and are intended only for diagnostics and threshold tuning.
-Final unbiased evaluation is performed separately using unseen test data.
+Best Iteration: 1499
+Best PR-AUC: 0.3169085221152033
+Optimal Threshold: 0.29238009452819824
+
+Validation Metrics
+------------------------------
+accuracy: 0.767525
+precision: 0.041644
+recall: 0.900191
+f1: 0.079605
+roc_auc: 0.920735
+pr_auc: 0.316908

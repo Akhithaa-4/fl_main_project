@@ -1,29 +1,42 @@
 import os
 import glob
 import joblib
-import pandas as pd
+import warnings
 import numpy as np
+import pandas as pd
 import xgboost as xgb
 import matplotlib.pyplot as plt
-from sklearn.model_selection import train_test_split, StratifiedKFold
-from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import (
-    classification_report, confusion_matrix, roc_auc_score,
-    auc, roc_curve, precision_recall_curve, f1_score,
-    precision_score, recall_score, ConfusionMatrixDisplay
+
+from sklearn.model_selection import (
+    train_test_split,
+    StratifiedKFold
 )
-import seaborn as sns
-import warnings
-warnings.filterwarnings('ignore')
+
+from sklearn.metrics import (
+    precision_score,
+    recall_score,
+    f1_score,
+    roc_auc_score,
+    precision_recall_curve,
+    auc,
+    confusion_matrix
+)
+
+warnings.filterwarnings("ignore")
 
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = SCRIPT_DIR
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
+DATA_DIR = os.path.join(
+    PROJECT_ROOT,
+    "dataset"
+)
 
-DATA_DIR = os.path.join(PROJECT_ROOT, "dataset", "federated_clients")
+
 
 MODEL_DIR = os.path.join(BASE_DIR, "models")
 LOGS_DIR = os.path.join(BASE_DIR, "logs")
@@ -32,42 +45,95 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 os.makedirs(LOGS_DIR, exist_ok=True)
 
 MODEL_PATH = os.path.join(MODEL_DIR, "xgb_fraud_advanced.pkl")
-SCALER_PATH = os.path.join(MODEL_DIR, "scaler.pkl")
 EVALUATION_REPORT = os.path.join(LOGS_DIR, "evaluation_report.txt")
 
 RANDOM_STATE = 42
 VAL_SIZE = 0.25
 
+# ============================================================================
+# LOAD DATA
+# ============================================================================
 
 print("\n" + "=" * 80)
-print("LOADING CENTRALIZED CLIENT TRAIN DATA")
+print("LOADING BAF VARIANT DATASETS")
 print("=" * 80)
 
-client_train_files = sorted(
-    glob.glob(os.path.join(DATA_DIR, "Client_*", "train.csv"))
-)
-
-if not client_train_files:
-    raise FileNotFoundError(f"No train.csv files found in {DATA_DIR}")
+VARIANT_FILES = [
+    "Variant I.csv",
+    "Variant II.csv",
+    "Variant III.csv",
+    "Variant IV.csv",
+    "Variant V.csv"
+]
 
 dfs = []
-for file in client_train_files:
-    client_name = os.path.basename(os.path.dirname(file))
-    df_client = pd.read_csv(file)
-    print(f"Loaded {client_name}: {df_client.shape[0]} rows")
-    dfs.append(df_client)
 
-df = pd.concat(dfs, ignore_index=True)
+for variant in VARIANT_FILES:
+
+    file_path = os.path.join(
+        DATA_DIR,
+        variant
+    )
+
+    if not os.path.exists(file_path):
+
+        raise FileNotFoundError(
+            f"{file_path} not found"
+        )
+
+    df_variant = pd.read_csv(file_path)
+
+    # Random sampling while preserving fraud ratio
+    df_variant = df_variant.sample(
+        n=150_000,
+        random_state=RANDOM_STATE
+    )
+
+    print(
+        f"Loaded {variant}: "
+        f"{df_variant.shape[0]} sampled rows"
+    )
+
+    print(
+        f"{variant} fraud rate: "
+        f"{df_variant['fraud_bool'].mean():.6f}"
+    )
+
+    dfs.append(df_variant)
+
+# Combine all variants
+df = pd.concat(
+    dfs,
+    ignore_index=True
+)
 
 print(f"\nCombined dataset shape: {df.shape}")
-print(f"Fraud rate: {df['fraud_bool'].mean():.4f}")
+
+print(
+    f"Fraud rate: "
+    f"{df['fraud_bool'].mean():.6f}"
+)
+
+# ============================================================================
+# FEATURES / TARGET
+# ============================================================================
 
 y = df["fraud_bool"]
-X = pd.get_dummies(df.drop(columns=["fraud_bool"]), drop_first=True)
 
+X = pd.get_dummies(
+    df.drop(columns=["fraud_bool"]),
+    drop_first=True
+)
+
+feature_names = list(X.columns)
+
+# ============================================================================
+# TRAIN / VALIDATION SPLIT
+# ============================================================================
 
 X_train, X_val, y_train, y_val = train_test_split(
-    X, y,
+    X,
+    y,
     test_size=VAL_SIZE,
     stratify=y,
     random_state=RANDOM_STATE
@@ -76,146 +142,378 @@ X_train, X_val, y_train, y_val = train_test_split(
 print(f"Train samples: {len(X_train)}")
 print(f"Validation samples: {len(X_val)}")
 
+# ============================================================================
+# NO SCALING FOR XGBOOST
+# ============================================================================
 
+X_train_np = X_train.values
+X_val_np = X_val.values
 
-X_test = X_val.copy()
-y_test = y_val.copy()
-
-print("⚠️  INTERNAL TEST SET = VALIDATION SET (TRAINING SCRIPT ONLY)")
-
-
-scaler = StandardScaler()
-X_train_scaled = scaler.fit_transform(X_train)
-X_val_scaled = scaler.transform(X_val)
-X_test_scaled = scaler.transform(X_test)
-
+# ============================================================================
+# HANDLE CLASS IMBALANCE PROPERLY
+# ============================================================================
 
 n_neg = (y_train == 0).sum()
 n_pos = (y_train == 1).sum()
-scale_pos_weight = 200
+
+scale_pos_weight = n_neg / n_pos
+
+print(f"\nNegative samples: {n_neg}")
+print(f"Positive samples: {n_pos}")
+print(f"scale_pos_weight: {scale_pos_weight:.2f}")
+
+# ============================================================================
+# XGBOOST PARAMETERS
+# ============================================================================
 
 params = {
     "objective": "binary:logistic",
     "eval_metric": "aucpr",
+
     "max_depth": 5,
     "min_child_weight": 15,
-    "gamma": 1.0,
-    "subsample": 0.85,
-    "colsample_bytree": 0.85,
-    "colsample_bylevel": 0.85,
-    "lambda": 3.0,
-    "alpha": 1.5,
-    "eta": 0.04,
+
+    "gamma": 1.5,
+
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+
+    "eta": 0.015,
+
+    "lambda": 8.0,
+    "alpha": 4.0,
+
     "scale_pos_weight": scale_pos_weight,
-    "seed": RANDOM_STATE,
+
     "tree_method": "hist",
-    "device": "cpu"
+    "seed": RANDOM_STATE
 }
 
-
-dtrain = xgb.DMatrix(X_train_scaled, label=y_train, feature_names=list(X.columns))
-dval = xgb.DMatrix(X_val_scaled, label=y_val, feature_names=list(X.columns))
-dtest = xgb.DMatrix(X_test_scaled, label=y_test, feature_names=list(X.columns))
-
+# ============================================================================
+# CREATE DMATRIX
+# ============================================================================
 
 print("\n" + "=" * 80)
-print("CREATING XGBOOST DMATRIX")
+print("CREATING DMATRIX")
 print("=" * 80)
 
-feature_names = list(X.columns)
-
 dtrain = xgb.DMatrix(
-    X_train_scaled,
+    X_train_np,
     label=y_train,
     feature_names=feature_names
 )
 
 dval = xgb.DMatrix(
-    X_val_scaled,
+    X_val_np,
     label=y_val,
     feature_names=feature_names
 )
 
-dtest = xgb.DMatrix(
-    X_test_scaled,
-    label=y_test,
-    feature_names=feature_names
-)
+# ============================================================================
+# TRAIN MODEL
+# ============================================================================
 
-print("DMatrix created for train, validation, and internal test sets")
+evals = [
+    (dtrain, "train"),
+    (dval, "validation")
+]
 
-evals = [(dtrain, "train"), (dval, "validation")]
 evals_result = {}
 
+print("\n" + "=" * 80)
+print("TRAINING MODEL")
+print("=" * 80)
+
 model = xgb.train(
-    params,
-    dtrain,
-    num_boost_round=2000,
+    params=params,
+    dtrain=dtrain,
+    num_boost_round=1500,
     evals=evals,
     evals_result=evals_result,
-    early_stopping_rounds=50,
+    early_stopping_rounds=100,
     verbose_eval=100,
     maximize=True
 )
 
 best_iteration = model.best_iteration
-best_auc_pr = model.best_score
+best_score = model.best_score
+
+print(f"\nBest iteration: {best_iteration}")
+print(f"Best validation PR-AUC: {best_score:.6f}")
+
+# ============================================================================
+# PREDICTIONS
+# ============================================================================
+
+y_train_proba = model.predict(dtrain)
+y_val_proba = model.predict(dval)
 
 
-y_train_pred_proba = model.predict(dtrain)
-y_val_pred_proba = model.predict(dval)
-y_test_pred_proba = model.predict(dtest)
+# ============================================================================
+# THRESHOLD TUNING FOR HIGH RECALL
+# ============================================================================
 
+TARGET_RECALL = 0.90
 
-precision, recall, thresholds = precision_recall_curve(y_val, y_val_pred_proba)
-idx_75 = np.argmin(np.abs(recall - 0.75))
-optimal_threshold = thresholds[idx_75]
+precision_curve, recall_curve, thresholds = precision_recall_curve(
+    y_val,
+    y_val_proba
+)
 
-y_test_pred_optimal = (y_test_pred_proba >= optimal_threshold).astype(int)
+# Remove final mismatch element
+precision_curve = precision_curve[:-1]
+recall_curve = recall_curve[:-1]
 
+# Find thresholds achieving target recall
+valid_idxs = np.where(
+    recall_curve >= TARGET_RECALL
+)[0]
+
+if len(valid_idxs) == 0:
+
+    print(
+        f"\nCould not achieve "
+        f"{TARGET_RECALL:.0%} recall."
+    )
+
+    optimal_threshold = 0.5
+
+else:
+
+    # Among all thresholds with >=90% recall,
+    # choose highest precision
+    best_idx = valid_idxs[
+        np.argmax(
+            precision_curve[valid_idxs]
+        )
+    ]
+
+    optimal_threshold = thresholds[best_idx]
+
+    selected_precision = precision_curve[best_idx]
+    selected_recall = recall_curve[best_idx]
+
+    print(
+        f"\nThreshold selected for "
+        f"{TARGET_RECALL:.0%} recall:"
+    )
+
+    print(f"{optimal_threshold:.6f}")
+
+    print(
+        f"Precision at threshold: "
+        f"{selected_precision:.6f}"
+    )
+
+    print(
+        f"Recall at threshold: "
+        f"{selected_recall:.6f}"
+    )
+
+# ============================================================================
+# FINAL PREDICTIONS
+# ============================================================================
+
+y_train_pred = (
+    y_train_proba >= optimal_threshold
+).astype(int)
+
+y_val_pred = (
+    y_val_proba >= optimal_threshold
+).astype(int)
+
+# ============================================================================
+# EVALUATION FUNCTION
+# ============================================================================
 
 def evaluate(y_true, y_pred, y_proba):
-    precision_curve, recall_curve, _ = precision_recall_curve(y_true, y_proba)
+
+    precision_curve, recall_curve, _ = precision_recall_curve(
+        y_true,
+        y_proba
+    )
+
     return {
         "accuracy": (y_pred == y_true).mean(),
-        "precision": precision_score(y_true, y_pred, zero_division=0),
-        "recall": recall_score(y_true, y_pred, zero_division=0),
-        "f1": f1_score(y_true, y_pred, zero_division=0),
-        "roc_auc": roc_auc_score(y_true, y_proba),
-        "pr_auc": auc(recall_curve, precision_curve)
+
+        "precision": precision_score(
+            y_true,
+            y_pred,
+            zero_division=0
+        ),
+
+        "recall": recall_score(
+            y_true,
+            y_pred,
+            zero_division=0
+        ),
+
+        "f1": f1_score(
+            y_true,
+            y_pred,
+            zero_division=0
+        ),
+
+        "roc_auc": roc_auc_score(
+            y_true,
+            y_proba
+        ),
+
+        "pr_auc": auc(
+            recall_curve,
+            precision_curve
+        )
     }
 
-train_metrics = evaluate(y_train, (y_train_pred_proba >= 0.5).astype(int), y_train_pred_proba)
-val_metrics = evaluate(y_val, (y_val_pred_proba >= 0.5).astype(int), y_val_pred_proba)
-test_metrics = evaluate(y_test, y_test_pred_optimal, y_test_pred_proba)
+# ============================================================================
+# METRICS
+# ============================================================================
 
+train_metrics = evaluate(
+    y_train,
+    y_train_pred,
+    y_train_proba
+)
 
-cm = confusion_matrix(y_test, y_test_pred_optimal)
+val_metrics = evaluate(
+    y_val,
+    y_val_pred,
+    y_val_proba
+)
 
+print("\n" + "=" * 80)
+print("TRAIN METRICS")
+print("=" * 80)
 
-skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+for k, v in train_metrics.items():
+    print(f"{k}: {v:.6f}")
+
+print("\n" + "=" * 80)
+print("VALIDATION METRICS")
+print("=" * 80)
+
+for k, v in val_metrics.items():
+    print(f"{k}: {v:.6f}")
+
+# ============================================================================
+# CONFUSION MATRIX
+# ============================================================================
+
+cm = confusion_matrix(y_val, y_val_pred)
+
+print("\nConfusion Matrix:")
+print(cm)
+
+# ============================================================================
+# CROSS VALIDATION
+# ============================================================================
+
+print("\n" + "=" * 80)
+print("CROSS VALIDATION")
+print("=" * 80)
+
+skf = StratifiedKFold(
+    n_splits=5,
+    shuffle=True,
+    random_state=RANDOM_STATE
+)
+
 cv_scores = []
 
-for fold, (tr, va) in enumerate(skf.split(X_train_scaled, y_train), 1):
-    dtr = xgb.DMatrix(X_train_scaled[tr], label=y_train.iloc[tr])
-    dva = xgb.DMatrix(X_train_scaled[va], label=y_train.iloc[va])
-    m = xgb.train(params, dtr, num_boost_round=best_iteration, verbose_eval=False)
-    cv_scores.append(roc_auc_score(y_train.iloc[va], m.predict(dva)))
+for fold, (tr, va) in enumerate(
+    skf.split(X_train_np, y_train),
+    1
+):
 
+    print(f"Fold {fold}")
+
+    dtr = xgb.DMatrix(
+        X_train_np[tr],
+        label=y_train.iloc[tr]
+    )
+
+    dva = xgb.DMatrix(
+        X_train_np[va],
+        label=y_train.iloc[va]
+    )
+
+    fold_model = xgb.train(
+        params,
+        dtr,
+        num_boost_round=best_iteration,
+        verbose_eval=False
+    )
+
+    preds = fold_model.predict(dva)
+
+    score = roc_auc_score(
+        y_train.iloc[va],
+        preds
+    )
+
+    cv_scores.append(score)
+
+print(f"\nCV ROC-AUC Mean: {np.mean(cv_scores):.6f}")
+print(f"CV ROC-AUC Std : {np.std(cv_scores):.6f}")
+
+# ============================================================================
+# FEATURE IMPORTANCE
+# ============================================================================
+
+print("\n" + "=" * 80)
+print("TOP 20 FEATURE IMPORTANCE")
+print("=" * 80)
+
+importance = model.get_score(importance_type="gain")
+
+importance_df = pd.DataFrame({
+    "feature": importance.keys(),
+    "importance": importance.values()
+})
+
+importance_df = importance_df.sort_values(
+    by="importance",
+    ascending=False
+)
+
+print(importance_df.head(20))
+
+plt.figure(figsize=(10, 8))
+
+xgb.plot_importance(
+    model,
+    importance_type="gain",
+    max_num_features=20
+)
+
+plt.tight_layout()
+plt.show()
+
+# ============================================================================
+# SAVE MODEL
+# ============================================================================
 
 joblib.dump(model, MODEL_PATH)
-joblib.dump(scaler, SCALER_PATH)
 
+# ============================================================================
+# SAVE REPORT
+# ============================================================================
 
 with open(EVALUATION_REPORT, "w") as f:
-    f.write(f"""
-NOTE:
------
-This training script uses centralized per-client TRAIN splits.
-The internal "test" results shown here are derived from the VALIDATION set
-and are intended only for diagnostics and threshold tuning.
-Final unbiased evaluation is performed separately using unseen test data.
-""")
 
-print("\n✅ TRAINING SCRIPT COMPLETED CORRECTLY")
-print("👉 REAL TESTING MUST BE DONE VIA centralized_evaluate.py")
+    f.write("XGBoost Fraud Detection Report\n")
+    f.write("=" * 50 + "\n\n")
+
+    f.write(f"Best Iteration: {best_iteration}\n")
+    f.write(f"Best PR-AUC: {best_score}\n")
+    f.write(f"Optimal Threshold: {optimal_threshold}\n\n")
+
+    f.write("Validation Metrics\n")
+    f.write("-" * 30 + "\n")
+
+    for k, v in val_metrics.items():
+        f.write(f"{k}: {v:.6f}\n")
+
+print("\n✅ TRAINING COMPLETED SUCCESSFULLY")
+print("✅ MODEL SAVED")
+print("✅ REPORT SAVED")

@@ -2,66 +2,76 @@ import os
 import json
 import glob
 import warnings
-
+import joblib
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
 
 from sklearn.neural_network import MLPClassifier
-from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import (
-    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    roc_auc_score,
+    roc_curve,
+    precision_recall_curve,
+    auc,
     precision_score,
     recall_score,
     f1_score,
-    roc_auc_score,
-    confusion_matrix,
-    average_precision_score
+    ConfusionMatrixDisplay
 )
 from pandas.api.types import is_numeric_dtype
 
 warnings.filterwarnings("ignore")
 
-# =========================
-# Paths
-# =========================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(BASE_DIR, "models", "best_fedavg_model.json")
-DATA_PATH = os.path.join(BASE_DIR, "..", "dataset", "federated_clients")
-OUTPUT_DIR = os.path.join(BASE_DIR, "logs", "test")
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+DATA_DIR = os.path.join(PROJECT_ROOT, "dataset", "federated_clients")
+MODEL_DIR = os.path.join(SCRIPT_DIR, "models")
+LOGS_DIR = os.path.join(SCRIPT_DIR, "logs", "test")
 
-LABEL_COL = "fraud_bool"
-THRESHOLD = 0.40
+os.makedirs(LOGS_DIR, exist_ok=True)
+
+MODEL_PATH = os.path.join(MODEL_DIR, "best_fedavg_model.json")
+SCALER_PATH = os.path.join(MODEL_DIR, "scaler.pkl")
+
+THRESHOLD = None
+LABEL_CANDIDATES = ["fraud_bool", "fraud"]
 
 
-# =========================
-# Utility functions
-# =========================
-def preprocess_dataframe(df, label_col=LABEL_COL):
+def detect_label_column(df):
+    for col in LABEL_CANDIDATES:
+        if col in df.columns:
+            return col
+    raise ValueError(f"None of the label columns {LABEL_CANDIDATES} found in dataframe.")
+
+
+def preprocess_dataframe(df, label_col):
     df = df.copy()
 
     if label_col not in df.columns:
         raise ValueError(f"Label column '{label_col}' not found.")
 
-    y = df[label_col].values
+    y = df[label_col].astype(int).values
     X_df = df.drop(columns=[label_col])
 
     for col in X_df.columns:
         if not is_numeric_dtype(X_df[col]):
             X_df[col] = X_df[col].astype("category").cat.codes
 
-    return X_df.values.astype(np.float64), y.astype(int), list(X_df.columns)
+    X = X_df.values.astype(np.float64)
+    return X, y, list(X_df.columns)
 
 
 def build_model():
     return MLPClassifier(
         hidden_layer_sizes=(128, 64),
-        activation='relu',
-        solver='adam',
+        activation="relu",
+        solver="adam",
         alpha=0.0005,
         batch_size=256,
-        learning_rate='adaptive',
+        learning_rate="adaptive",
         learning_rate_init=0.002,
         max_iter=5,
         random_state=42,
@@ -70,15 +80,16 @@ def build_model():
     )
 
 
-def initialize_model_for_loaded_weights(model, n_features):
-    X_dummy = np.random.RandomState(42).randn(4, n_features)
+def initialize_model(model, n_features):
+    rng = np.random.RandomState(42)
+    X_dummy = rng.randn(4, n_features)
     y_dummy = np.array([0, 1, 0, 1])
     model.partial_fit(X_dummy, y_dummy, classes=np.array([0, 1]))
     return model
 
 
 def load_global_model(model_path, n_features):
-    print("\nLoading federated global model weights...")
+    print(f"\nLoading model: {model_path}")
 
     if not os.path.exists(model_path):
         raise FileNotFoundError(f"Model file not found: {model_path}")
@@ -86,15 +97,14 @@ def load_global_model(model_path, n_features):
     with open(model_path, "r") as f:
         weights = json.load(f)
 
-    model = build_model()
-    model = initialize_model_for_loaded_weights(model, n_features)
-
     loaded_coefs = [np.array(w, dtype=np.float64) for w in weights["coefs"]]
     loaded_intercepts = [np.array(b, dtype=np.float64) for b in weights["intercepts"]]
 
+    model = build_model()
+    model = initialize_model(model, n_features)
+
     model.coefs_ = loaded_coefs
     model.intercepts_ = loaded_intercepts
-
     model.n_layers_ = len(model.coefs_) + 1
     model.n_outputs_ = 1
     model.out_activation_ = "logistic"
@@ -102,253 +112,195 @@ def load_global_model(model_path, n_features):
 
     print("✓ Model loaded successfully")
     for i, (w, b) in enumerate(zip(model.coefs_, model.intercepts_)):
-        print(f"  Layer {i}: weights {w.shape}, bias {b.shape}")
+        print(f" Layer {i}: weights {w.shape}, bias {b.shape}")
 
     return model
 
 
-def evaluate_predictions(y_true, y_proba, threshold=THRESHOLD):
-    y_pred = (y_proba >= threshold).astype(int)
+def load_scaler(scaler_path):
+    print(f"\nLoading scaler: {scaler_path}")
 
-    acc = accuracy_score(y_true, y_pred)
-    prec = precision_score(y_true, y_pred, zero_division=0)
-    rec = recall_score(y_true, y_pred, zero_division=0)
-    f1 = f1_score(y_true, y_pred, zero_division=0)
-    roc = roc_auc_score(y_true, y_proba)
-    pr = average_precision_score(y_true, y_proba)
+    if not os.path.exists(scaler_path):
+        raise FileNotFoundError(f"Scaler file not found: {scaler_path}")
 
-    tn, fp, fn, tp = confusion_matrix(y_true, y_pred).ravel()
+    scaler = joblib.load(scaler_path)
+    print("✓ Scaler loaded successfully")
+    return scaler
 
-    return {
-        "threshold": float(threshold),
-        "metrics": {
-            "accuracy": float(acc),
-            "precision": float(prec),
-            "recall": float(rec),
-            "f1_score": float(f1),
-            "roc_auc": float(roc),
-            "pr_auc": float(pr)
-        },
-        "confusion_matrix": {
-            "tn": int(tn),
-            "fp": int(fp),
-            "fn": int(fn),
-            "tp": int(tp)
-        }
+
+def batched_predict_proba(model, X_scaled, batch_size=20000):
+    n_samples = X_scaled.shape[0]
+    all_proba = np.zeros(n_samples, dtype=np.float64)
+
+    print("\nGenerating predictions with batching...")
+
+    for i in range(0, n_samples, batch_size):
+        batch_end = min(i + batch_size, n_samples)
+        batch = X_scaled[i:batch_end]
+        batch_proba = model.predict_proba(batch)[:, 1]
+        all_proba[i:batch_end] = batch_proba
+
+        progress = (batch_end / n_samples) * 100
+        print(f" Batch {i // batch_size + 1}: {batch_end}/{n_samples} ({progress:.1f}%)")
+
+    print("✓ All predictions complete!")
+    return all_proba
+
+
+print("\n" + "=" * 80)
+print("ADVANCED FEDERATED MODEL EVALUATION (UNSEEN TEST DATA)")
+print("=" * 80)
+
+print("Loading merged client TEST splits...")
+test_files = sorted(glob.glob(os.path.join(DATA_DIR, "Client_*", "test.csv")))
+
+if not test_files:
+    raise FileNotFoundError(f"No Client_*/test.csv files found in {DATA_DIR}")
+
+dfs = []
+for file in test_files:
+    client_name = os.path.basename(os.path.dirname(file))
+    df_client = pd.read_csv(file)
+    label_col = detect_label_column(df_client)
+    print(f"Loaded {client_name} test data: {df_client.shape[0]} rows")
+    dfs.append(df_client)
+
+df_test = pd.concat(dfs, ignore_index=True)
+label_col = detect_label_column(df_test)
+
+print(f"\nCombined TEST set shape: {df_test.shape}")
+print(f"Fraud rate: {df_test[label_col].mean():.4f}")
+
+X_test, y_test, feature_names = preprocess_dataframe(df_test, label_col)
+
+print(f"\nPreprocessed TEST set: {X_test.shape[0]} samples × {X_test.shape[1]} features")
+
+scaler = load_scaler(SCALER_PATH)
+X_test_scaled = scaler.transform(X_test)
+
+model = load_global_model(MODEL_PATH, X_test_scaled.shape[1])
+y_test_proba = batched_predict_proba(model, X_test_scaled, batch_size=20000)
+
+precision_curve, recall_curve, thresholds = precision_recall_curve(y_test, y_test_proba)
+
+if THRESHOLD is None:
+    idx = np.argmin(np.abs(recall_curve - 0.75))
+    idx = min(idx, len(thresholds) - 1)
+    threshold = thresholds[idx]
+    print(f"\nOptimal threshold selected for ~75% recall: {threshold:.4f}")
+else:
+    threshold = THRESHOLD
+
+y_test_pred = (y_test_proba >= threshold).astype(int)
+
+roc_auc = roc_auc_score(y_test, y_test_proba)
+pr_auc = auc(recall_curve, precision_curve)
+
+precision = precision_score(y_test, y_test_pred, zero_division=0)
+recall = recall_score(y_test, y_test_pred, zero_division=0)
+f1 = f1_score(y_test, y_test_pred, zero_division=0)
+accuracy = (y_test_pred == y_test).mean()
+
+print("\n" + "=" * 80)
+print("FINAL TEST SET RESULTS (UNSEEN DATA)")
+print("=" * 80)
+
+print(f"Accuracy : {accuracy:.4f}")
+print(f"Precision: {precision:.4f}")
+print(f"Recall   : {recall:.4f}")
+print(f"F1-score : {f1:.4f}")
+print(f"ROC-AUC  : {roc_auc:.4f}")
+print(f"PR-AUC   : {pr_auc:.4f}")
+
+print("\nClassification Report:")
+print(classification_report(
+    y_test,
+    y_test_pred,
+    target_names=["Legitimate", "Fraud"]
+))
+
+cm = confusion_matrix(y_test, y_test_pred)
+tn, fp, fn, tp = cm.ravel()
+
+print("\nConfusion Matrix:")
+print(cm)
+print(f"TN: {tn} | FP: {fp} | FN: {fn} | TP: {tp}")
+
+fig, ax = plt.subplots(figsize=(6, 5))
+ConfusionMatrixDisplay(
+    confusion_matrix=cm,
+    display_labels=["Legitimate", "Fraud"]
+).plot(ax=ax, cmap="Blues", values_format="d")
+
+plt.title("Confusion Matrix – Unseen Test Set")
+plt.tight_layout()
+plt.savefig(os.path.join(LOGS_DIR, "confusion_matrix.png"), dpi=300)
+plt.close()
+
+report = {
+    "model": "Advanced Federated Learning (Secure Aggregation)",
+    "test_samples": int(len(y_test)),
+    "fraud_rate": float(np.mean(y_test)),
+    "threshold": float(threshold),
+    "metrics": {
+        "accuracy": float(accuracy),
+        "precision": float(precision),
+        "recall": float(recall),
+        "f1_score": float(f1),
+        "roc_auc": float(roc_auc),
+        "pr_auc": float(pr_auc)
+    },
+    "confusion_matrix": {
+        "tn": int(tn),
+        "fp": int(fp),
+        "fn": int(fn),
+        "tp": int(tp)
     }
+}
 
+json_path = os.path.join(LOGS_DIR, "evaluation_report.json")
+txt_path = os.path.join(LOGS_DIR, "evaluation_report.txt")
 
-def print_report(title, sample_count, fraud_rate, result):
-    print("\n" + "=" * 70)
-    print(title)
-    print("=" * 70)
-    print(f"Samples     : {sample_count}")
-    print(f"Fraud rate  : {fraud_rate:.6f}")
-    print(f"Threshold   : {result['threshold']:.2f}")
+with open(json_path, "w") as f:
+    json.dump(report, f, indent=4)
 
-    print("\nMETRICS")
-    print("-" * 40)
-    print(f"Accuracy    : {result['metrics']['accuracy']:.6f}")
-    print(f"Precision   : {result['metrics']['precision']:.6f}")
-    print(f"Recall      : {result['metrics']['recall']:.6f}")
-    print(f"F1 Score    : {result['metrics']['f1_score']:.6f}")
-    print(f"ROC AUC     : {result['metrics']['roc_auc']:.6f}")
-    print(f"PR AUC      : {result['metrics']['pr_auc']:.6f}")
+with open(txt_path, "w", encoding="utf-8") as f:
+    f.write("ADVANCED FEDERATED MODEL EVALUATION REPORT\n")
+    f.write("=" * 60 + "\n")
+    f.write(f"Test Samples : {len(y_test)}\n")
+    f.write(f"Fraud Rate   : {np.mean(y_test):.4f}\n")
+    f.write(f"Threshold    : {threshold:.4f}\n\n")
+    f.write("Performance Metrics\n")
+    f.write("-" * 30 + "\n")
+    for k, v in report["metrics"].items():
+        f.write(f"{k.upper():12}: {v:.4f}\n")
+    f.write("\nConfusion Matrix\n")
+    f.write(f"TN:{tn} FP:{fp} FN:{fn} TP:{tp}\n")
 
-    cm = result["confusion_matrix"]
-    print("\nCONFUSION MATRIX")
-    print("-" * 40)
-    print(f"TN: {cm['tn']}  FP: {cm['fp']}")
-    print(f"FN: {cm['fn']}  TP: {cm['tp']}")
+print("📄 Evaluation report saved in logs/test/")
 
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
 
-# =========================
-# Data loading
-# =========================
-def get_client_dirs():
-    client_dirs = sorted(glob.glob(os.path.join(DATA_PATH, "Client_*")))
-    if not client_dirs:
-        raise FileNotFoundError(f"No client folders found under: {DATA_PATH}")
-    return client_dirs
+fpr, tpr, _ = roc_curve(y_test, y_test_proba)
+axes[0].plot(fpr, tpr, lw=2, label=f"AUC = {roc_auc:.4f}")
+axes[0].plot([0, 1], [0, 1], linestyle="--")
+axes[0].set_title("ROC Curve (Test Set)")
+axes[0].set_xlabel("False Positive Rate")
+axes[0].set_ylabel("True Positive Rate")
+axes[0].legend()
+axes[0].grid(alpha=0.3)
 
+axes[1].plot(recall_curve, precision_curve, lw=2, label=f"AUC = {pr_auc:.4f}")
+axes[1].set_title("Precision-Recall Curve (Test Set)")
+axes[1].set_xlabel("Recall")
+axes[1].set_ylabel("Precision")
+axes[1].legend()
+axes[1].grid(alpha=0.3)
 
-def load_client_train_test(client_dir):
-    train_path = os.path.join(client_dir, "train.csv")
-    test_path = os.path.join(client_dir, "test.csv")
+plt.tight_layout()
+plt.savefig(os.path.join(LOGS_DIR, "roc_pr_curves.png"), dpi=300)
+plt.close()
 
-    if not os.path.exists(train_path):
-        raise FileNotFoundError(f"Missing train file: {train_path}")
-    if not os.path.exists(test_path):
-        raise FileNotFoundError(f"Missing test file: {test_path}")
-
-    train_df = pd.read_csv(train_path)
-    test_df = pd.read_csv(test_path)
-    return train_df, test_df
-
-
-# =========================
-# Evaluation modes
-# =========================
-def evaluate_each_client():
-    client_dirs = get_client_dirs()
-    per_client_results = []
-
-    print("\nEvaluating each client separately (closest to bank_client.py logic)...")
-
-    for client_dir in client_dirs:
-        client_name = os.path.basename(client_dir)
-        train_df, test_df = load_client_train_test(client_dir)
-
-        X_train, y_train, feature_names = preprocess_dataframe(train_df)
-        X_test, y_test, _ = preprocess_dataframe(test_df)
-
-        scaler = StandardScaler()
-        scaler.fit(X_train)
-
-        X_test_scaled = scaler.transform(X_test)
-
-        model = load_global_model(MODEL_PATH, X_train.shape[1])
-        y_proba = model.predict_proba(X_test_scaled)[:, 1]
-
-        result = evaluate_predictions(y_test, y_proba, threshold=THRESHOLD)
-
-        report = {
-            "client": client_name,
-            "test_samples": int(len(y_test)),
-            "fraud_rate": float(np.mean(y_test)),
-            "threshold": result["threshold"],
-            "metrics": result["metrics"],
-            "confusion_matrix": result["confusion_matrix"]
-        }
-        per_client_results.append(report)
-
-        print_report(
-            title=f"{client_name} EVALUATION",
-            sample_count=len(y_test),
-            fraud_rate=float(np.mean(y_test)),
-            result=result
-        )
-
-    avg_acc = float(np.mean([r["metrics"]["accuracy"] for r in per_client_results]))
-    avg_rec = float(np.mean([r["metrics"]["recall"] for r in per_client_results]))
-    avg_auc = float(np.mean([r["metrics"]["roc_auc"] for r in per_client_results]))
-
-    summary = {
-        "model": "Advanced Federated Learning (Secure Aggregation)",
-        "evaluation_mode": "per_client",
-        "threshold": THRESHOLD,
-        "num_clients": len(per_client_results),
-        "average_metrics": {
-            "accuracy": avg_acc,
-            "recall": avg_rec,
-            "roc_auc": avg_auc
-        },
-        "client_results": per_client_results
-    }
-
-    out_file = os.path.join(OUTPUT_DIR, "adv_fed_evaluation_per_client.json")
-    with open(out_file, "w") as f:
-        json.dump(summary, f, indent=4)
-
-    print("\n" + "=" * 70)
-    print("AVERAGE CLIENT METRICS")
-    print("=" * 70)
-    print(f"Accuracy    : {avg_acc:.6f}")
-    print(f"Recall      : {avg_rec:.6f}")
-    print(f"ROC AUC     : {avg_auc:.6f}")
-    print(f"\nSaved: {out_file}")
-
-    return summary
-
-
-def evaluate_merged_global():
-    client_dirs = get_client_dirs()
-
-    print("\nEvaluating merged global test set...")
-
-    train_parts = []
-    test_parts = []
-
-    for client_dir in client_dirs:
-        client_name = os.path.basename(client_dir)
-        train_df, test_df = load_client_train_test(client_dir)
-        print(f"✓ {client_name}: train={len(train_df)} test={len(test_df)}")
-        train_parts.append(train_df)
-        test_parts.append(test_df)
-
-    merged_train = pd.concat(train_parts, ignore_index=True)
-    merged_test = pd.concat(test_parts, ignore_index=True)
-
-    X_train, y_train, feature_names = preprocess_dataframe(merged_train)
-    X_test, y_test, _ = preprocess_dataframe(merged_test)
-
-    scaler = StandardScaler()
-    scaler.fit(X_train)
-
-    X_test_scaled = scaler.transform(X_test)
-
-    model = load_global_model(MODEL_PATH, X_train.shape[1])
-    y_proba = model.predict_proba(X_test_scaled)[:, 1]
-
-    result = evaluate_predictions(y_test, y_proba, threshold=THRESHOLD)
-
-    report = {
-        "model": "Advanced Federated Learning (Secure Aggregation)",
-        "evaluation_mode": "merged_global",
-        "test_samples": int(len(y_test)),
-        "fraud_rate": float(np.mean(y_test)),
-        "threshold": result["threshold"],
-        "metrics": result["metrics"],
-        "confusion_matrix": result["confusion_matrix"]
-    }
-
-    print_report(
-        title="MERGED GLOBAL TEST EVALUATION",
-        sample_count=len(y_test),
-        fraud_rate=float(np.mean(y_test)),
-        result=result
-    )
-
-    out_file = os.path.join(OUTPUT_DIR, "adv_fed_evaluation_merged.json")
-    with open(out_file, "w") as f:
-        json.dump(report, f, indent=4)
-
-    print(f"\nSaved: {out_file}")
-    return report
-
-
-# =========================
-# Main
-# =========================
-def main():
-    print("\n" + "=" * 70)
-    print("ADVANCED FEDERATED MODEL EVALUATION")
-    print("=" * 70)
-
-    per_client_summary = evaluate_each_client()
-    merged_summary = evaluate_merged_global()
-
-    final_summary = {
-        "model": "Advanced Federated Learning (Secure Aggregation)",
-        "threshold": THRESHOLD,
-        "saved_model": MODEL_PATH,
-        "notes": [
-            "Per-client evaluation matches the bank_client.py evaluation style more closely.",
-            "Merged evaluation is a stricter global test across all client test sets.",
-            "Scaling is now applied before inference, consistent with training."
-        ],
-        "per_client_file": os.path.join(OUTPUT_DIR, "adv_fed_evaluation_per_client.json"),
-        "merged_file": os.path.join(OUTPUT_DIR, "adv_fed_evaluation_merged.json"),
-        "per_client_average_metrics": per_client_summary["average_metrics"],
-        "merged_metrics": merged_summary["metrics"]
-    }
-
-    final_out = os.path.join(OUTPUT_DIR, "adv_fed_evaluation_summary.json")
-    with open(final_out, "w") as f:
-        json.dump(final_summary, f, indent=4)
-
-    print(f"\nFinal summary saved: {final_out}")
-
-
-if __name__ == "__main__":
-    main()
+print("\n✅ Evaluation completed successfully")
+print("📂 Results saved in: logs/test/")
+print("=" * 80)

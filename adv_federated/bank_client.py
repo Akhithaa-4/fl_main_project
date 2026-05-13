@@ -11,7 +11,9 @@ import time
 import warnings
 import hashlib
 import secrets
-
+import os
+import joblib
+from sklearn.preprocessing import StandardScaler
 warnings.filterwarnings("ignore")
 
 
@@ -30,7 +32,7 @@ class BankClient:
     DH_GENERATOR = 2
 
     def __init__(self, bank_id, train_path, val_path, label_column='fraud_bool',
-                 server_host='localhost', server_port=5000):
+             server_host='localhost', server_port=5000):
         self.bank_id = bank_id
         self.train_path = train_path
         self.val_path = val_path
@@ -104,9 +106,15 @@ class BankClient:
 
             self.scaler.fit(self.X_train)
             print(f"✓ Scaler fitted on {len(X_train)} training samples")
+
+            scaler_dir = os.path.join(os.path.dirname(__file__), "models")
+            os.makedirs(scaler_dir, exist_ok=True)
+            scaler_path = os.path.join(scaler_dir, "scaler.pkl")
+            joblib.dump(self.scaler, scaler_path)
+            print(f"✓ Scaler saved to {scaler_path}")
+
             print("✓ Data ready for training (NO internal split applied)")
             return True
-
         except Exception as e:
             print(f"✗ Error loading data: {e}")
             return False

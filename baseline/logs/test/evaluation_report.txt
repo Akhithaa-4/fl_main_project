@@ -1,17 +1,17 @@
-BASELINE CENTRALIZED EVALUATION REPORT
+CENTRALIZED MODEL EVALUATION REPORT
 ============================================================
-Test Samples : 200000
-Fraud Rate   : 0.012950
-Threshold    : 0.4000
+Test Samples : 750000
+Fraud Rate   : 0.011027
+Threshold    : 0.516285
 
 Performance Metrics
 ------------------------------
-ACCURACY    : 0.925685
-PRECISION   : 0.072041
-RECALL      : 0.398842
-F1_SCORE    : 0.122039
-ROC_AUC     : 0.827967
-PR_AUC      : 0.108109
+ACCURACY    : 0.884872
+PRECISION   : 0.072458
+RECALL      : 0.800000
+F1_SCORE    : 0.132881
+ROC_AUC     : 0.925581
+PR_AUC      : 0.325334
 
 Confusion Matrix
-TN:184104 FP:13306 FN:1557 TP:1033
+TN:657038 FP:84692 FN:1654 TP:6616
