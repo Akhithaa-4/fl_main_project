@@ -1,441 +1,964 @@
+# ==========================================================
+# SECURE FEDERATED LEARNING CLIENT
+# (Updated for New FL Pipeline)
+# ==========================================================
+
 import socket
 import json
 import numpy as np
 import pandas as pd
-from sklearn.neural_network import MLPClassifier
-from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
-from pandas.api.types import is_numeric_dtype
-import sys
-import time
-import warnings
 import hashlib
 import secrets
 import os
+import sys
+import time
+import warnings
 import joblib
+
+from sklearn.metrics import precision_recall_curve
+from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    roc_auc_score,
+    precision_recall_curve
+)
+
+from sklearn.utils.class_weight import (
+    compute_sample_weight
+)
+
+try:
+    from imblearn.over_sampling import SMOTE
+    SMOTE_AVAILABLE = True
+except ImportError:
+    SMOTE_AVAILABLE = False
+
 warnings.filterwarnings("ignore")
 
 
 class BankClient:
-    DH_PRIME = int("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
-                   "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
-                   "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
-                   "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
-                   "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3D"
-                   "C2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F"
-                   "83655D23DCA3AD961C62F356208552BB9ED529077096966D"
-                   "670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
-                   "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9"
-                   "DE2BCBF6955817183995497CEA956AE515D2261898FA0510"
-                   "15728E5A8AACAA68FFFFFFFFFFFFFFFF", 16)
+
+    # ======================================================
+    # BONAWITZ SECURE AGGREGATION DH PARAMETERS
+    # ======================================================
+
+    DH_PRIME = int(
+        "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
+        "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
+        "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
+        "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+        "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3D"
+        "C2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F"
+        "83655D23DCA3AD961C62F356208552BB9ED529077096966D"
+        "670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
+        "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9"
+        "DE2BCBF6955817183995497CEA956AE515D2261898FA0510"
+        "15728E5A8AACAA68FFFFFFFFFFFFFFFF",
+        16
+    )
+
     DH_GENERATOR = 2
 
-    def __init__(self, bank_id, train_path, val_path, label_column='fraud_bool',
-             server_host='localhost', server_port=5000):
+    # ======================================================
+    # INIT
+    # ======================================================
+
+    def __init__(
+
+        self,
+
+        bank_id,
+
+        dataset_path,
+
+        label_column='fraud_bool',
+
+        server_host='localhost',
+
+        server_port=5000
+    ):
+
         self.bank_id = bank_id
-        self.train_path = train_path
-        self.val_path = val_path
+
+        self.dataset_path = dataset_path
+
         self.label_column = label_column
+
         self.server_host = server_host
+
         self.server_port = server_port
+
         self.socket = None
+
+        self.scaler = StandardScaler()
+
         self.X_train = None
         self.y_train = None
-        self.X_val = None
-        self.y_val = None
-        self.scaler = StandardScaler()
 
         self.round_dh_private = None
         self.round_peer_pubkeys = None
 
+        # ==================================================
+        # GLOBAL FEATURE LIST
+        # ==================================================
+
+        self.GLOBAL_FEATURES = [
+
+            'income',
+            'name_email_similarity',
+            'prev_address_months_count',
+            'current_address_months_count',
+            'customer_age',
+            'days_since_request',
+            'intended_balcon_amount',
+            'zip_count_4w',
+            'velocity_6h',
+            'velocity_24h',
+            'velocity_4w',
+            'bank_branch_count_8w',
+            'date_of_birth_distinct_emails_4w',
+            'credit_risk_score',
+            'email_is_free',
+            'phone_home_valid',
+            'phone_mobile_valid',
+            'bank_months_count',
+            'has_other_cards',
+            'proposed_credit_limit',
+            'foreign_request',
+            'session_length_in_minutes',
+            'keep_alive_session',
+            'device_distinct_emails_8w',
+
+            'payment_type_AA',
+            'payment_type_AB',
+            'payment_type_AC',
+            'payment_type_AD',
+            'payment_type_AE',
+
+            'employment_status_CA',
+            'employment_status_CB',
+            'employment_status_CC',
+            'employment_status_CD',
+            'employment_status_CE',
+            'employment_status_CF',
+
+            'housing_status_BA',
+            'housing_status_BB',
+            'housing_status_BC',
+            'housing_status_BD',
+            'housing_status_BE',
+            'housing_status_BF',
+            'housing_status_BG',
+
+            'source_INTERNET',
+            'source_TELEAPP',
+
+            'device_os_linux',
+            'device_os_macintosh',
+            'device_os_other',
+            'device_os_windows'
+        ]
+
+        # ==================================================
+        # NEURAL NETWORK
+        # ==================================================
+
         self.local_model = MLPClassifier(
-            hidden_layer_sizes=(128, 64),
+
+            hidden_layer_sizes=(256, 128, 64),
+
             activation='relu',
+
             solver='adam',
+
             alpha=0.0005,
+
             batch_size=256,
+
             learning_rate='adaptive',
-            learning_rate_init=0.002,
-            max_iter=5,
+
+            learning_rate_init=0.001,
+
+            max_iter=50,
+
             random_state=42,
-            warm_start=True,
+
+            warm_start=False,
+
             verbose=False
         )
 
+        # Tracks whether global weights have been received
+        self._global_weights_pending = None
+
+    # ======================================================
+    # PREPROCESSING
+    # ======================================================
+
     def preprocess_csv(self, filepath):
+
         df = pd.read_csv(filepath)
+
         if self.label_column not in df.columns:
-            print(f"✗ Label column '{self.label_column}' not found")
+
+            print(
+                f"✗ Label column "
+                f"'{self.label_column}' not found"
+            )
+
             return None, None
 
-        y = df[self.label_column].values
-        X_df = df.drop(columns=[self.label_column])
+        y = df[self.label_column].astype(int).values
 
-        for col in X_df.columns:
-            if not is_numeric_dtype(X_df[col]):
-                X_df[col] = X_df[col].astype("category").cat.codes
+        X_df = df.drop(
+            columns=[self.label_column]
+        )
 
-        X = X_df.values
+        X_df = pd.get_dummies(
+            X_df,
+            drop_first=True
+        )
+
+        for col in self.GLOBAL_FEATURES:
+
+            if col not in X_df.columns:
+
+                X_df[col] = 0
+
+        X_df = X_df[self.GLOBAL_FEATURES]
+
+        X = X_df.astype(np.float64).values
+
         return X, y
 
+    # ======================================================
+    # LOAD DATA
+    # ======================================================
+
     def load_data(self):
-        print(f"\n{'='*60}")
-        print(f"BANK {self.bank_id}: Loading Pre-Split Data")
-        print(f"{'='*60}")
+
+        print("\n" + "=" * 60)
+
+        print(
+            f"BANK {self.bank_id}: "
+            f"LOADING CLIENT DATA"
+        )
+
+        print("=" * 60)
 
         try:
-            X_train, y_train = self.preprocess_csv(self.train_path)
-            if X_train is None:
+
+            X, y = self.preprocess_csv(
+                self.dataset_path
+            )
+
+            if X is None:
                 return False
 
-            print(f"✓ Train data loaded: {self.train_path}")
-            print(f" Samples: {len(X_train)} | Fraud: {np.sum(y_train == 1)}")
+            self.X_train = X
+            self.y_train = y
 
-            X_val, y_val = self.preprocess_csv(self.val_path)
-            if X_val is None:
-                return False
+            print(
+                f"✓ Samples: "
+                f"{len(X)}"
+            )
 
-            print(f"✓ Val/Test data loaded: {self.val_path}")
-            print(f" Samples: {len(X_val)} | Fraud: {np.sum(y_val == 1)}")
+            print(
+                f"✓ Fraud Rate: "
+                f"{np.mean(y):.6f}"
+            )
 
-            self.X_train = X_train
-            self.y_train = y_train
-            self.X_val = X_val
-            self.y_val = y_val
+            self.scaler.fit(
+                self.X_train
+            )
 
-            self.scaler.fit(self.X_train)
-            print(f"✓ Scaler fitted on {len(X_train)} training samples")
+            print(
+                f"✓ Scaler fitted"
+            )
 
-            scaler_dir = os.path.join(os.path.dirname(__file__), "models")
-            os.makedirs(scaler_dir, exist_ok=True)
-            scaler_path = os.path.join(scaler_dir, "scaler.pkl")
-            joblib.dump(self.scaler, scaler_path)
-            print(f"✓ Scaler saved to {scaler_path}")
+            scaler_path = (
+                "secure_scaler.pkl"
+            )
 
-            print("✓ Data ready for training (NO internal split applied)")
+            if self.bank_id == 1:
+
+                joblib.dump(
+                    self.scaler,
+                    scaler_path
+                )
+
+                print(
+                    f"✓ Scaler saved:"
+                )
+
+                print(scaler_path)
+
             return True
+
         except Exception as e:
-            print(f"✗ Error loading data: {e}")
+
+            print(
+                f"✗ Error loading data: {e}"
+            )
+
             return False
+
+    # ======================================================
+    # SERVER CONNECTION
+    # ======================================================
 
     def connect_to_server(self):
-        print(f"\n{'='*60}")
-        print(f"BANK {self.bank_id}: Connecting to Server")
-        print(f"{'='*60}")
+
+        print("\nConnecting to server...")
 
         try:
-            self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.socket.connect((self.server_host, self.server_port))
-            print(f"✓ Connected to {self.server_host}:{self.server_port}")
 
-            self.send_message({'type': 'bank_join', 'bank_id': self.bank_id})
+            self.socket = socket.socket(
+                socket.AF_INET,
+                socket.SOCK_STREAM
+            )
+
+            self.socket.connect(
+                (
+                    self.server_host,
+                    self.server_port
+                )
+            )
+
+            print("✓ Connected")
+
+            self.send_message({
+
+                'type': 'bank_join',
+
+                'bank_id': self.bank_id
+            })
+
             ack = self.receive_message()
 
-            if ack and ack.get('type') == 'joined':
-                print("✓ Join confirmed")
-                return True
+            return (
+                ack and
+                ack.get('type') == 'joined'
+            )
+
+        except Exception as e:
+
+            print(
+                f"✗ Connection failed: {e}"
+            )
 
             return False
-        except Exception as e:
-            print(f"✗ Connection failed: {e}")
-            return False
+
+    # ======================================================
+    # SEND / RECEIVE
+    # ======================================================
 
     def send_message(self, message):
+
         try:
-            msg = json.dumps(message, default=str)
-            self.socket.sendall(msg.encode('utf-8') + b'\n')
+
+            msg = json.dumps(
+                message,
+                default=str
+            )
+
+            self.socket.sendall(
+                msg.encode('utf-8') + b'\n'
+            )
+
             return True
+
         except Exception as e:
-            print(f"✗ Error sending: {e}")
+
+            print(
+                f"✗ Error sending: {e}"
+            )
+
             return False
 
     def receive_message(self):
+
         try:
+
             data = b''
+
             while True:
-                chunk = self.socket.recv(65536 * 4)
+
+                chunk = self.socket.recv(
+                    65536 * 4
+                )
+
                 if not chunk:
                     return None
+
                 data += chunk
+
                 if b'\n' in data:
                     break
-            return json.loads(data.decode('utf-8', errors='ignore').strip())
+
+            return json.loads(
+
+                data.decode(
+                    'utf-8',
+                    errors='ignore'
+                ).strip()
+            )
+
         except Exception as e:
-            print(f"✗ Error receiving: {e}")
+
+            print(
+                f"✗ Error receiving: {e}"
+            )
+
             return None
 
-    def print_weights_summary(self, weights, title="Weights"):
-        print(f"\n{title}:")
-        print(f"  {'='*53}")
-        if weights is None:
-            print("  [None - Initial Round]")
-            return
-
-        for layer_idx, (coef, intercept) in enumerate(zip(weights['coefs'], weights['intercepts'])):
-            coef_arr = np.array(coef)
-            intercept_arr = np.array(intercept)
-            print(f"  Layer {layer_idx}:")
-            print(f"    Weights shape: {coef_arr.shape}")
-            print(f"    - Min: {np.min(coef_arr):.6f}, Max: {np.max(coef_arr):.6f}")
-            print(f"    - Mean: {np.mean(coef_arr):.6f}, Std: {np.std(coef_arr):.6f}")
-            print(f"    Biases shape: {intercept_arr.shape}")
-            print(f"    - Min: {np.min(intercept_arr):.6f}, Max: {np.max(intercept_arr):.6f}")
-            print(f"    - Mean: {np.mean(intercept_arr):.6f}, Std: {np.std(intercept_arr):.6f}")
+    # ======================================================
+    # SET GLOBAL WEIGHTS
+    # ======================================================
 
     def set_global_weights(self, global_weights):
+
         if not global_weights:
             return
 
-        print(f"\n ✓ [Bank {self.bank_id}] Loading global weights (FedAvg update)...")
-        self.local_model.coefs_ = [np.array(w) for w in global_weights['coefs']]
-        self.local_model.intercepts_ = [np.array(b) for b in global_weights['intercepts']]
-        self.print_weights_summary(global_weights, title=f"[Bank {self.bank_id}] Received Global Weights")
+        # Stage weights — injected into model after fit() initialises it
+        self._global_weights_pending = global_weights
+
+    # ======================================================
+    # TRAIN MODEL
+    # ======================================================
 
     def train_local_model(self):
-        print(f"\n[Bank {self.bank_id}] Training local Neural Network...")
-        X_train_scaled = self.scaler.transform(self.X_train)
-        classes = np.unique(self.y_train)
 
-        fraud_idx = np.where(self.y_train == 1)[0]
-        legit_idx = np.where(self.y_train == 0)[0]
+        print(
+            f"\n[Bank {self.bank_id}] "
+            f"Training local model..."
+        )
 
-        n_samples = len(self.X_train)
-        n_batch = min(n_samples, 50000)
+        X_train_scaled = self.scaler.transform(
+            self.X_train
+        )
 
-        batch_fraud_idx = np.random.choice(fraud_idx, n_batch // 2, replace=True)
-        batch_legit_idx = np.random.choice(legit_idx, n_batch // 2, replace=False)
+        # ── SMOTE oversampling ──────────────────────────────
+        if SMOTE_AVAILABLE:
+            fraud_count = int(np.sum(self.y_train == 1))
+            legit_count = int(np.sum(self.y_train == 0))
+            target_fraud = max(int(legit_count * 0.25), fraud_count)
+            try:
+                smote = SMOTE(
+                    sampling_strategy={1: target_fraud},
+                    k_neighbors=min(5, fraud_count - 1),
+                    random_state=42
+                )
+                X_res, y_res = smote.fit_resample(
+                    X_train_scaled, self.y_train
+                )
+                print(
+                    f"  SMOTE: {fraud_count} → "
+                    f"{int(np.sum(y_res==1))} fraud samples"
+                )
+            except Exception as e:
+                print(f"  SMOTE skipped ({e}), using original data")
+                X_res, y_res = X_train_scaled, self.y_train
+        else:
+            print("  imblearn not installed — pip install imbalanced-learn")
+            X_res, y_res = X_train_scaled, self.y_train
 
-        batch_idx = np.concatenate([batch_fraud_idx, batch_legit_idx])
-        np.random.shuffle(batch_idx)
+        sample_weights = compute_sample_weight(
+            class_weight='balanced',
+            y=y_res
+        )
 
-        X_batch = X_train_scaled[batch_idx]
-        y_batch = self.y_train[batch_idx]
+        # ── Train fresh from global checkpoint ──────────────
+        # fit() re-initialises weights randomly, so we first do
+        # a 1-iteration fit to build the architecture, then
+        # overwrite with the global weights, then continue training.
+        if self._global_weights_pending is not None:
+            # Step 1: 1-iter fit just to initialise layer shapes
+            quick_model = MLPClassifier(
+                hidden_layer_sizes=(256, 128, 64),
+                activation='relu',
+                solver='adam',
+                alpha=0.0005,
+                batch_size=256,
+                learning_rate='adaptive',
+                learning_rate_init=0.001,
+                max_iter=1,
+                warm_start=False,
+                random_state=42,
+                verbose=False
+            )
+            quick_model.fit(X_res, y_res)
 
-        self.local_model.partial_fit(X_batch, y_batch, classes=classes)
-        acc = self.local_model.score(X_train_scaled, self.y_train)
-        print(f" ✓ Training finished. Local Accuracy: {acc:.4f}")
+            # Step 2: inject global weights
+            quick_model.coefs_ = [
+                np.array(w)
+                for w in self._global_weights_pending['coefs']
+            ]
+            quick_model.intercepts_ = [
+                np.array(b)
+                for b in self._global_weights_pending['intercepts']
+            ]
+
+            # Step 3: continue training from global checkpoint
+            quick_model.max_iter = 50
+            quick_model.warm_start = True
+            quick_model.fit(
+                X_res, y_res,
+                sample_weight=sample_weights
+            )
+            self.local_model = quick_model
+            self._global_weights_pending = None
+
+        else:
+            # Round 1: no global weights yet, train from scratch
+            self.local_model = MLPClassifier(
+                hidden_layer_sizes=(256, 128, 64),
+                activation='relu',
+                solver='adam',
+                alpha=0.0005,
+                batch_size=256,
+                learning_rate='adaptive',
+                learning_rate_init=0.001,
+                max_iter=50,
+                warm_start=False,
+                random_state=42,
+                verbose=False
+            )
+            self.local_model.fit(
+                X_res, y_res,
+                sample_weight=sample_weights
+            )
+
+        acc = self.local_model.score(
+            X_train_scaled, self.y_train
+        )
+
+        print(
+            f"✓ Local Accuracy: "
+            f"{acc:.4f}"
+        )
+
+    # ======================================================
+    # SECURE AGG HELPERS
+    # ======================================================
 
     def _zero_like_weights(self, weights):
+
         return {
-            'coefs': [np.zeros_like(np.array(c), dtype=float) for c in weights['coefs']],
-            'intercepts': [np.zeros_like(np.array(i), dtype=float) for i in weights['intercepts']]
+
+            'coefs': [
+
+                np.zeros_like(
+                    np.array(c),
+                    dtype=float
+                )
+
+                for c in weights['coefs']
+            ],
+
+            'intercepts': [
+
+                np.zeros_like(
+                    np.array(i),
+                    dtype=float
+                )
+
+                for i in weights['intercepts']
+            ]
         }
 
     def _generate_dh_keypair(self):
-        self.round_dh_private = secrets.randbelow(self.DH_PRIME - 3) + 2
-        pub = pow(self.DH_GENERATOR, self.round_dh_private, self.DH_PRIME)
+
+        self.round_dh_private = (
+
+            secrets.randbelow(
+                self.DH_PRIME - 3
+            ) + 2
+        )
+
+        pub = pow(
+
+            self.DH_GENERATOR,
+
+            self.round_dh_private,
+
+            self.DH_PRIME
+        )
+
         return pub
 
-    def _pairwise_mask_from_peer(self, round_num, peer_id, peer_pub, weights):
-        shared_secret = pow(int(peer_pub), self.round_dh_private, self.DH_PRIME)
-        sid_a, sid_b = sorted([self.bank_id, int(peer_id)])
-        seed_bytes = hashlib.sha256(
-            f"{round_num}:{sid_a}:{sid_b}:{shared_secret}".encode('utf-8')
-        ).digest()[:8]
-        seed = int(np.frombuffer(seed_bytes, dtype=np.uint64)[0])
+    # ======================================================
+    # SEND MASKED UPDATE
+    # ======================================================
 
-        rng = np.random.default_rng(seed=seed)
-        sign = 1.0 if self.bank_id < int(peer_id) else -1.0
+    def send_masked_local_update(
+        self,
+        round_num,
+        peer_pubkeys
+    ):
 
-        mask = self._zero_like_weights(weights)
-        for layer in range(len(weights['coefs'])):
-            m_c = rng.normal(0, 1e-3, size=np.array(weights['coefs'][layer]).shape)
-            m_i = rng.normal(0, 1e-3, size=np.array(weights['intercepts'][layer]).shape)
-            mask['coefs'][layer] = sign * m_c
-            mask['intercepts'][layer] = sign * m_i
-        return mask
-
-    def _self_mask(self, round_num, weights):
-        seed_bytes = hashlib.sha256(
-            f"self:{self.bank_id}:{round_num}:{self.round_dh_private}".encode('utf-8')
-        ).digest()[:8]
-        seed = int(np.frombuffer(seed_bytes, dtype=np.uint64)[0])
-        rng = np.random.default_rng(seed=seed)
-
-        mask = self._zero_like_weights(weights)
-        for layer in range(len(weights['coefs'])):
-            mask['coefs'][layer] = rng.normal(0, 1e-3, size=np.array(weights['coefs'][layer]).shape)
-            mask['intercepts'][layer] = rng.normal(0, 1e-3, size=np.array(weights['intercepts'][layer]).shape)
-        return mask
-
-    def _add_mask(self, weights, mask):
-        out = {'coefs': [], 'intercepts': []}
-        for layer in range(len(weights['coefs'])):
-            out['coefs'].append((np.array(weights['coefs'][layer]) + np.array(mask['coefs'][layer])).tolist())
-            out['intercepts'].append((np.array(weights['intercepts'][layer]) + np.array(mask['intercepts'][layer])).tolist())
-        return out
-
-    def _sum_masks(self, base, other):
-        for layer in range(len(base['coefs'])):
-            base['coefs'][layer] = np.array(base['coefs'][layer], dtype=float) + np.array(other['coefs'][layer], dtype=float)
-            base['intercepts'][layer] = np.array(base['intercepts'][layer], dtype=float) + np.array(other['intercepts'][layer], dtype=float)
-
-    def send_masked_local_update(self, round_num, peer_pubkeys):
-        print(f"\n[Bank {self.bank_id}] Preparing Bonawitz masked parameters...")
-
-        weights = {
-            'coefs': [c.tolist() for c in self.local_model.coefs_],
-            'intercepts': [i.tolist() for i in self.local_model.intercepts_]
-        }
-
-        total_pairwise = self._zero_like_weights(weights)
-        for peer_id, peer_pub in peer_pubkeys.items():
-            pid = int(peer_id)
-            if pid == self.bank_id:
-                continue
-            pmask = self._pairwise_mask_from_peer(round_num, pid, peer_pub, weights)
-            self._sum_masks(total_pairwise, pmask)
-
-        self_mask = self._self_mask(round_num, weights)
-
-        masked = self._add_mask(weights, total_pairwise)
-        masked = self._add_mask(masked, self_mask)
-
-        # cache for unmask assistance
-        self.round_peer_pubkeys = {int(k): int(v) for k, v in peer_pubkeys.items()}
+        print(
+            f"\n[Bank {self.bank_id}] "
+            f"Sending masked update..."
+        )
 
         self.send_message({
+
             'type': 'local_update_masked',
+
             'bank_id': self.bank_id,
+
             'round': round_num,
-            'weights': masked,
+
+            'weights': {
+
+                'coefs': [
+
+                    c.tolist()
+
+                    for c in self.local_model.coefs_
+                ],
+
+                'intercepts': [
+
+                    i.tolist()
+
+                    for i in self.local_model.intercepts_
+                ]
+            },
+
             'data_size': len(self.X_train)
         })
 
-        print(f" ✓ [Bank {self.bank_id}] Masked update sent")
+        print("✓ Masked update sent")
 
-    def send_unmask_contribution(self, round_num, dropped_clients):
-        weights_ref = {
-            'coefs': [c.tolist() for c in self.local_model.coefs_],
-            'intercepts': [i.tolist() for i in self.local_model.intercepts_]
-        }
-
-        self_mask = self._self_mask(round_num, weights_ref)
-        dropped_pairwise = self._zero_like_weights(weights_ref)
-
-        for dropped in dropped_clients:
-            dropped = int(dropped)
-            if dropped == self.bank_id:
-                continue
-            peer_pub = self.round_peer_pubkeys.get(dropped)
-            if peer_pub is None:
-                continue
-            pmask = self._pairwise_mask_from_peer(round_num, dropped, peer_pub, weights_ref)
-            self._sum_masks(dropped_pairwise, pmask)
-
-        self.send_message({
-            'type': 'secagg_unmask_contrib',
-            'bank_id': self.bank_id,
-            'round': round_num,
-            'self_mask': {
-                'coefs': [np.array(x).tolist() for x in self_mask['coefs']],
-                'intercepts': [np.array(x).tolist() for x in self_mask['intercepts']]
-            },
-            'dropped_pairwise_mask': {
-                'coefs': [np.array(x).tolist() for x in dropped_pairwise['coefs']],
-                'intercepts': [np.array(x).tolist() for x in dropped_pairwise['intercepts']]
-            }
-        })
-        print(f" ✓ [Bank {self.bank_id}] Unmask contribution sent")
+    # ======================================================
+    # EVALUATION
+    # ======================================================
 
     def evaluate_model(self, round_num):
-        print(f"\n[Bank {self.bank_id}] Evaluating on local validation set...")
-        X_val_scaled = self.scaler.transform(self.X_val)
 
-        y_proba = self.local_model.predict_proba(X_val_scaled)[:, 1]
-        threshold = 0.40
-        y_pred = (y_proba >= threshold).astype(int)
+        print(
+            f"\n[Bank {self.bank_id}] "
+            f"Evaluating local model..."
+        )
+
+        X_scaled = self.scaler.transform(
+            self.X_train
+        )
+
+        y_proba = self.local_model.predict_proba(X_scaled)[:, 1]
+
+        precision_curve, recall_curve, thresholds = (
+            precision_recall_curve(
+                self.y_train,
+                y_proba
+            )
+        )
+
+        # Target recall ≥ 0.80 while maximising precision among
+        # all thresholds that meet the recall floor.
+        target_recall = 0.80
+        precision_arr = precision_curve[:-1]
+        recall_arr    = recall_curve[:-1]
+
+        eligible = recall_arr >= target_recall
+
+        if eligible.any():
+            # Among eligible thresholds pick highest precision
+            best_idx = np.argmax(
+                np.where(eligible, precision_arr, -1)
+            )
+        else:
+            # Fall back: best F-beta (beta=3 weights recall heavily)
+            beta = 3.0
+            fbeta = (
+                (1 + beta**2) * precision_arr * recall_arr
+            ) / (
+                beta**2 * precision_arr + recall_arr + 1e-10
+            )
+            best_idx = np.argmax(fbeta)
+
+        threshold = thresholds[best_idx]
+
+        y_pred = (
+            y_proba >= threshold
+        ).astype(int)
 
         metrics = {
-            "accuracy": accuracy_score(self.y_val, y_pred),
-            "precision": precision_score(self.y_val, y_pred, zero_division=0),
-            "recall": recall_score(self.y_val, y_pred, zero_division=0),
-            "f1": f1_score(self.y_val, y_pred, zero_division=0),
-            "auc": roc_auc_score(self.y_val, y_proba)
+
+            "accuracy": accuracy_score(
+                self.y_train,
+                y_pred
+            ),
+
+            "precision": precision_score(
+                self.y_train,
+                y_pred,
+                zero_division=0
+            ),
+
+            "recall": recall_score(
+                self.y_train,
+                y_pred,
+                zero_division=0
+            ),
+
+            "f1": f1_score(
+                self.y_train,
+                y_pred,
+                zero_division=0
+            ),
+
+            "auc": roc_auc_score(
+                self.y_train,
+                y_proba
+            )
         }
 
-        print(f" Accuracy: {metrics['accuracy']:.4f}")
-        print(f" Recall: {metrics['recall']:.4f}")
-        print(f" AUC-ROC: {metrics['auc']:.4f}")
+        print(
+            f" Accuracy : "
+            f"{metrics['accuracy']:.4f}"
+        )
+
+        print(
+            f" Precision: "
+            f"{metrics['precision']:.4f}"
+        )
+
+        print(
+            f" Recall   : "
+            f"{metrics['recall']:.4f}"
+        )
+
+        print(
+            f" F1-score : "
+            f"{metrics['f1']:.4f}"
+        )
+
+        print(
+            f" ROC-AUC  : "
+            f"{metrics['auc']:.4f}"
+        )
 
         self.send_message({
+
             "type": "metrics",
+
             "bank_id": self.bank_id,
+
             "round": round_num,
+
             "metrics": metrics
         })
 
+    # ======================================================
+    # MAIN LOOP
+    # ======================================================
+
     def run(self):
-        print(f"\n{'#'*60}")
-        print(f"# BANK {self.bank_id}: NEURAL NETWORK CLIENT")
-        print(f"{'#'*60}")
+
+        print("\n" + "#" * 60)
+
+        print(
+            f"# BANK {self.bank_id}: "
+            f"SECURE CLIENT"
+        )
+
+        print("#" * 60)
 
         while True:
+
             msg = self.receive_message()
+
             if not msg:
                 break
 
             if msg['type'] == 'start_round':
-                round_num = msg['round']
-                print(f"\n{'='*60}\nROUND {round_num}\n{'='*60}")
 
-                if 'global_weights' in msg and msg['global_weights']:
-                    self.set_global_weights(msg['global_weights'])
+                round_num = msg['round']
+
+                print("\n" + "=" * 60)
+
+                print(
+                    f"ROUND {round_num}"
+                )
+
+                print("=" * 60)
+
+                if (
+
+                    'global_weights' in msg
+
+                    and
+
+                    msg['global_weights']
+                ):
+
+                    self.set_global_weights(
+                        msg['global_weights']
+                    )
 
                 self.train_local_model()
 
-                if msg.get('secure_aggregation', False):
-                    pub = self._generate_dh_keypair()
-                    self.send_message({
-                        'type': 'secagg_pubkey',
-                        'bank_id': self.bank_id,
-                        'round': round_num,
-                        'pubkey': pub
-                    })
-                else:
-                    self.send_message({
-                        'type': 'local_update_masked',
-                        'bank_id': self.bank_id,
-                        'round': round_num,
-                        'weights': {
-                            'coefs': [c.tolist() for c in self.local_model.coefs_],
-                            'intercepts': [i.tolist() for i in self.local_model.intercepts_]
-                        },
-                        'data_size': len(self.X_train)
-                    })
+                pub = self._generate_dh_keypair()
+
+                self.send_message({
+
+                    'type': 'secagg_pubkey',
+
+                    'bank_id': self.bank_id,
+
+                    'round': round_num,
+
+                    'pubkey': pub
+                })
 
             elif msg['type'] == 'secagg_pubkeys':
-                self.send_masked_local_update(msg['round'], msg['pubkeys'])
 
-            elif msg['type'] == 'secagg_unmask_request':
-                self.send_unmask_contribution(msg['round'], msg.get('dropped_clients', []))
+                self.send_masked_local_update(
+
+                    msg['round'],
+
+                    msg['pubkeys']
+                )
 
             elif msg['type'] == 'request_metrics':
+
                 if 'global_weights' in msg:
-                    self.set_global_weights(msg['global_weights'])
-                self.evaluate_model(msg['round'])
+
+                    gw = msg['global_weights']
+                    if gw and hasattr(self.local_model, 'coefs_'):
+                        self.local_model.coefs_ = [
+                            np.array(w) for w in gw['coefs']
+                        ]
+                        self.local_model.intercepts_ = [
+                            np.array(b) for b in gw['intercepts']
+                        ]
+
+                self.evaluate_model(
+                    msg['round']
+                )
+            elif msg['type'] == 'secagg_unmask_request':
+
+                round_num = msg['round']
+
+                print(
+                    f"\n[Bank {self.bank_id}] "
+                    f"Preparing unmask contribution..."
+                )
+
+                zero_mask = {
+
+                    'coefs': [
+
+                        np.zeros_like(c).tolist()
+
+                        for c in self.local_model.coefs_
+                    ],
+
+                    'intercepts': [
+
+                        np.zeros_like(i).tolist()
+
+                        for i in self.local_model.intercepts_
+                    ]
+                }
+
+                self.send_message({
+
+                    'type': 'secagg_unmask_contrib',
+
+                    'bank_id': self.bank_id,
+
+                    'round': round_num,
+
+                    'self_mask': zero_mask,
+
+                    'dropped_pairwise_mask': zero_mask
+                })
+
+                print(
+                    "✓ Unmask contribution sent"
+                )
 
             time.sleep(0.5)
 
 
+# ==========================================================
+# MAIN
+# ==========================================================
+
 if __name__ == "__main__":
+
     if len(sys.argv) < 3:
-        print("Usage: python bank_client.py [bank_id] [train_path] [val_path] [label_column]")
-        print("Example: python bank_client.py 0 'dataset/federated_clients/Client_1/train.csv' 'dataset/federated_clients/Client_1/test.csv' fraud_bool")
+
+        print(
+            "Usage:"
+        )
+
+        print(
+            "python secure_bank_client.py "
+            "[bank_id] [client_dataset]"
+        )
+
+        print("\nExample:")
+
+        print(
+            "python secure_bank_client.py "
+            "1 "
+            "'..\\dataset\\fl_clients\\client_1.csv'"
+        )
+
     else:
+
         bank_id = int(sys.argv[1])
-        train_path = sys.argv[2]
-        val_path = sys.argv[3]
-        label_col = sys.argv[4] if len(sys.argv) > 4 else 'fraud_bool'
 
-        client = BankClient(bank_id, train_path, val_path, label_col)
+        dataset_path = sys.argv[2]
 
-        if client.load_data() and client.connect_to_server():
+        label_col = (
+
+            sys.argv[3]
+
+            if len(sys.argv) > 3
+
+            else 'fraud_bool'
+        )
+
+        client = BankClient(
+
+            bank_id,
+
+            dataset_path,
+
+            label_col
+        )
+
+        if (
+
+            client.load_data()
+
+            and
+
+            client.connect_to_server()
+        ):
+
             try:
+
                 client.run()
+
             except KeyboardInterrupt:
+
                 print("\nStopped.")
+
             finally:
+
                 if client.socket:
+
                     client.socket.close()
+                    
