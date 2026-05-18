@@ -1,7 +1,7 @@
 import socket
 import json
 import numpy as np
-import time
+import os
 from typing import Dict, List
 # ---- SERVER STATE (for UI monitoring) ----
 server_status = "STOPPED"
@@ -39,15 +39,38 @@ class FederatedServer:
         print(f"\n{'='*60}\nFEDERATED SERVER (True FedAvg)\n{'='*60}")
         print(f"Waiting for {self.num_clients} banks...")
 
-        for i in range(self.num_clients):
+        for bank_id in range(1, self.num_clients + 1):
+
             client_socket, _ = self.server_socket.accept()
-            self.client_sockets[i] = client_socket
-            print(f"✓ Bank {i} connected")
-            
-            # Handshake
-            msg = self.receive_message(i)
-            if msg and msg.get('type') == 'bank_join':
-                self.send_message(i, {'type': 'joined'})
+
+            msg_data = b''
+
+            while True:
+
+                chunk = client_socket.recv(65536)
+
+                if not chunk:
+                    break
+
+                msg_data += chunk
+
+                if b'\n' in msg_data:
+                    break
+
+            msg = json.loads(
+                msg_data.decode('utf-8').strip()
+            )
+
+            bank_id = msg['bank_id']
+
+            self.client_sockets[bank_id] = client_socket
+
+            print(f"✓ Bank {bank_id} connected")
+
+            self.send_message(
+                bank_id,
+                {'type': 'joined'}
+            )
 
         print(f"\n✓ All banks connected. Starting training...\n")
         global server_status, connected_banks
@@ -75,9 +98,13 @@ class FederatedServer:
         except: return None
 
     def broadcast(self, message):
-        for i in range(self.num_clients):
-            self.send_message(i, message)
 
+        for bank_id in range(1, self.num_clients + 1):
+
+            self.send_message(
+                bank_id,
+                message
+            )
     def aggregate_weights(self, all_updates, data_sizes):
         """True FedAvg: Weighted Average of Neural Net Parameters"""
         print("\n[Aggregation] Averaging Weights...")
@@ -130,13 +157,17 @@ class FederatedServer:
         updates = []
         sizes = []
 
-        for i in range(self.num_clients):
-            msg = self.receive_message(i, timeout=300)
+        for bank_id in range(1, self.num_clients + 1):
+
+            msg = self.receive_message(
+                bank_id,
+                timeout=300
+            )
             if msg and msg['type'] == 'local_update':
                 updates.append(msg['weights'])
                 sizes.append(msg['data_size'])
 
-                print(f"  ✓ Bank {i} update received")
+                print(f"  ✓ Bank {bank_id} update received")
                 print(f"    → Data size: {msg['data_size']}")
 
                 # 🔍 EASY VISIBILITY OF WEIGHTS (Layer 1 sample)
@@ -149,7 +180,7 @@ class FederatedServer:
                 print(f"    → Bias sample         : {b0[:3]}")
 
             else:
-                print(f"  ✗ Bank {i} failed")
+                print(f"  ✗ Bank {bank_id} failed")
                 return False
 
         # --------------------------------------------------
@@ -179,12 +210,15 @@ class FederatedServer:
         })
 
         metrics = []
-        for i in range(self.num_clients):
-            msg = self.receive_message(i)
+        for bank_id in range(1, self.num_clients + 1):
+
+            msg = self.receive_message(bank_id)
             if msg and msg['type'] == 'metrics':
                 metrics.append(msg['metrics'])
-                print(f"  ✓ Bank {i}: Acc {msg['metrics']['accuracy']:.4f}")
-
+                print(
+                    f"  ✓ Bank {bank_id}: "
+                    f"Acc {msg['metrics']['accuracy']:.4f}"
+                )
         # --------------------------------------------------
         # 5. Summary
         # --------------------------------------------------
@@ -206,11 +240,14 @@ class FederatedServer:
             'auc': avg_auc,
             'metrics': metrics
         })
-
+        os.makedirs(
+            'models',
+            exist_ok=True
+        )
         # Save Best Model
         if avg_rec > self.best_recall:
             self.best_recall = avg_rec
-            with open('federated/models/best_fedavg_model.json', 'w') as f:
+            with open('models/best_fedavg_model.json', 'w') as f:
                 json.dump(self.global_weights, f)
             print("  ★ Best Model Saved (by Recall)")
 
@@ -223,7 +260,7 @@ class FederatedServer:
             if not self.run_round(): break
         
         # Save History
-        with open('federated/fedavg_results.json', 'w') as f:
+        with open('fedavg_results.json', 'w') as f:
             json.dump({'history': self.training_history}, f, indent=2)
             
     def close(self):

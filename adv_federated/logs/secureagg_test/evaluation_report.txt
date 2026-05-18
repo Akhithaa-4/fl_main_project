@@ -1,0 +1,17 @@
+SECUREAGG FEDERATED MODEL EVALUATION REPORT
+============================================================
+Test Samples : 160000
+Fraud Rate   : 0.0110
+Threshold    : 0.2606
+
+Performance Metrics
+------------------------------
+ACCURACY    : 0.8349
+PRECISION   : 0.0514
+RECALL      : 0.8000
+F1_SCORE    : 0.0966
+ROC_AUC     : 0.9000
+PR_AUC      : 0.1129
+
+Confusion Matrix
+TN:132169 FP:26066 FN:353 TP:1412

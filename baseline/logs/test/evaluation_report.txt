@@ -1,17 +1,17 @@
 CENTRALIZED MODEL EVALUATION REPORT
 ============================================================
-Test Samples : 750000
-Fraud Rate   : 0.011027
-Threshold    : 0.516285
+Test Samples : 200000
+Fraud Rate   : 0.011025
+Threshold    : 0.495660
 
 Performance Metrics
 ------------------------------
-ACCURACY    : 0.884872
-PRECISION   : 0.072458
+ACCURACY    : 0.876620
+PRECISION   : 0.067849
 RECALL      : 0.800000
-F1_SCORE    : 0.132881
-ROC_AUC     : 0.925581
-PR_AUC      : 0.325334
+F1_SCORE    : 0.125089
+ROC_AUC     : 0.922345
+PR_AUC      : 0.319702
 
 Confusion Matrix
-TN:657038 FP:84692 FN:1654 TP:6616
+TN:173560 FP:24235 FN:441 TP:1764

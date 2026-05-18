@@ -1,0 +1,20 @@
+{
+    "model": "SecureAgg FedAvg (Best Model)",
+    "test_samples": 160000,
+    "fraud_rate": 0.01103125,
+    "threshold": 0.26060220030597037,
+    "metrics": {
+        "accuracy": 0.83488125,
+        "precision": 0.05138656379649174,
+        "recall": 0.8,
+        "f1_score": 0.09657011934480046,
+        "roc_auc": 0.9000393057587905,
+        "pr_auc": 0.1128968209396713
+    },
+    "confusion_matrix": {
+        "tn": 132169,
+        "fp": 26066,
+        "fn": 353,
+        "tp": 1412
+    }
+}

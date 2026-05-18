@@ -28,10 +28,28 @@ warnings.filterwarnings("ignore")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
-CLIENTS_DIR = os.path.join(PROJECT_ROOT, "dataset", "federated_clients")
-MODEL_FILE = os.path.join(SCRIPT_DIR, "best_fedavg_model.json")
-SCALER_FILE = os.path.join(SCRIPT_DIR, "fedavg_production_scaler.pkl")
-OUTPUT_DIR = os.path.join(SCRIPT_DIR, "logs", "test")
+GLOBAL_TEST_PATH = os.path.join(
+    PROJECT_ROOT,
+    "dataset",
+    "global_test.csv"
+)
+
+MODEL_FILE = os.path.join(
+    SCRIPT_DIR,
+    "models",
+    "best_fedavg_model.json"
+)
+
+SCALER_FILE = os.path.join(
+    SCRIPT_DIR,
+    "fedavg_production_scaler.pkl"
+)
+
+OUTPUT_DIR = os.path.join(
+    SCRIPT_DIR,
+    "logs",
+    "test"
+)
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
@@ -45,24 +63,98 @@ def detect_label_column(df):
     raise ValueError(f"None of the label columns {LABEL_CANDIDATES} found in dataframe.")
 
 def preprocess_dataframe(df, label_col):
-    df = df.copy()
-    
-    if label_col not in df.columns:
-        raise ValueError(f"Label column '{label_col}' not found.")
-    
-    y = df[label_col].astype(int).values
-    X_df = df.drop(columns=[label_col])
-    
-    for col in X_df.columns:
-        if not is_numeric_dtype(X_df[col]):
-            X_df[col] = X_df[col].astype("category").cat.codes
-    
-    X = X_df.values.astype(np.float64)
-    return X, y, list(X_df.columns)
 
+    df = df.copy()
+
+    y = df[label_col].astype(int).values
+
+    X_df = df.drop(
+        columns=[label_col]
+    )
+
+    # SAME AS TRAINING
+    X_df = pd.get_dummies(
+        X_df,
+        drop_first=True
+    )
+
+    # --------------------------------------------------
+    # GLOBAL FEATURE ALIGNMENT
+    # --------------------------------------------------
+
+    GLOBAL_FEATURES = [
+
+        'income',
+        'name_email_similarity',
+        'prev_address_months_count',
+        'current_address_months_count',
+        'customer_age',
+        'days_since_request',
+        'intended_balcon_amount',
+        'zip_count_4w',
+        'velocity_6h',
+        'velocity_24h',
+        'velocity_4w',
+        'bank_branch_count_8w',
+        'date_of_birth_distinct_emails_4w',
+        'credit_risk_score',
+        'email_is_free',
+        'phone_home_valid',
+        'phone_mobile_valid',
+        'bank_months_count',
+        'has_other_cards',
+        'proposed_credit_limit',
+        'foreign_request',
+        'session_length_in_minutes',
+        'keep_alive_session',
+        'device_distinct_emails_8w',
+
+        'payment_type_AA',
+        'payment_type_AB',
+        'payment_type_AC',
+        'payment_type_AD',
+        'payment_type_AE',
+
+        'employment_status_CA',
+        'employment_status_CB',
+        'employment_status_CC',
+        'employment_status_CD',
+        'employment_status_CE',
+        'employment_status_CF',
+
+        'housing_status_BA',
+        'housing_status_BB',
+        'housing_status_BC',
+        'housing_status_BD',
+        'housing_status_BE',
+        'housing_status_BF',
+        'housing_status_BG',
+
+        'source_INTERNET',
+        'source_TELEAPP',
+
+        'device_os_linux',
+        'device_os_macintosh',
+        'device_os_other',
+        'device_os_windows'
+    ]
+
+    # Add missing columns
+    for col in GLOBAL_FEATURES:
+
+        if col not in X_df.columns:
+
+            X_df[col] = 0
+
+    # Keep exact same order
+    X_df = X_df[GLOBAL_FEATURES]
+
+    X = X_df.astype(np.float64).values
+
+    return X, y, list(X_df.columns)
 def build_model():
     return MLPClassifier(
-        hidden_layer_sizes=(128, 64),
+        hidden_layer_sizes=(256, 128, 64),
         activation="relu",
         solver="adam",
         alpha=0.0001,
@@ -139,25 +231,25 @@ print("\n" + "=" * 80)
 print("FEDERATED MODEL EVALUATION (UNSEEN TEST DATA)")
 print("=" * 80)
 
-print("Loading merged client TEST splits...")
-test_files = sorted(glob.glob(os.path.join(CLIENTS_DIR, "Client_*", "test.csv")))
+print("Loading global unseen test set...")
 
-if not test_files:
-    raise FileNotFoundError(f"No Client_*/test.csv files found in {CLIENTS_DIR}")
+df_test = pd.read_csv(
+    GLOBAL_TEST_PATH
+)
 
-dfs = []
-for test_file in test_files:
-    client_name = os.path.basename(os.path.dirname(test_file))
-    df_client = pd.read_csv(test_file)
-    label_col = detect_label_column(df_client)
-    print(f"Loaded {client_name} test data: {df_client.shape[0]} rows")
-    dfs.append(df_client)
+label_col = detect_label_column(
+    df_test
+)
 
-df_test = pd.concat(dfs, ignore_index=True)
-label_col = detect_label_column(df_test)
+print(
+    f"Loaded global test set: "
+    f"{df_test.shape}"
+)
 
-print(f"\nCombined TEST set shape: {df_test.shape}")
-print(f"Fraud rate: {df_test[label_col].mean():.4f}")
+print(
+    f"Fraud rate: "
+    f"{df_test[label_col].mean():.6f}"
+)
 
 X_test, y_test, feature_names = preprocess_dataframe(df_test, label_col)
 
@@ -173,9 +265,12 @@ y_test_proba = batched_predict_proba(model, X_test_scaled, batch_size=20000)
 precision_curve, recall_curve, thresholds = precision_recall_curve(y_test, y_test_proba)
 
 if THRESHOLD is None:
-    idx = np.argmin(np.abs(recall_curve - 0.75))
+    idx = np.argmin(np.abs(recall_curve - 0.80))
     threshold = thresholds[idx]
-    print(f"\nOptimal threshold selected for ~75% recall: {threshold:.4f}")
+    print(
+        f"\nOptimal threshold selected "
+        f"for ~80% recall: {threshold:.4f}"
+    )
 else:
     threshold = THRESHOLD
 

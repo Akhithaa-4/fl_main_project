@@ -3,329 +3,393 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live Fraud Model Dashboard</title>
+  <title>XGB-FL Fraud Detection Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
-      --bg:#f7f6f2; --surface:#fcfbf8; --surface-2:#f0ece6; --text:#25221d; --muted:#6f6b64; --border:#d8d3cb;
-      --baseline:#275f8e; --federated:#01696f; --advanced:#7a39bb; --good:#2f7d32; --warn:#a86318;
+      --bg:#f7f6f2; --surface:#fcfbf8; --surface-2:#f0ece6; --text:#25221d;
+      --muted:#6f6b64; --border:#d8d3cb;
+      --baseline:#275f8e; --federated:#01696f; --advanced:#7a39bb;
+      --good:#2f7d32; --warn:#a86318;
       --radius-sm:12px; --radius-lg:20px; --shadow:0 12px 30px rgba(0,0,0,.06);
     }
     [data-theme="dark"] {
-      --bg:#171614; --surface:#1d1c1a; --surface-2:#26231f; --text:#ece6dd; --muted:#b2aba1; --border:#3b3835;
-      --baseline:#79a8d3; --federated:#58a39f; --advanced:#b792df; --good:#80ca74; --warn:#e0a15f; --shadow:0 12px 30px rgba(0,0,0,.28);
+      --bg:#171614; --surface:#1d1c1a; --surface-2:#26231f; --text:#ece6dd;
+      --muted:#b2aba1; --border:#3b3835;
+      --baseline:#79a8d3; --federated:#58a39f; --advanced:#b792df;
+      --good:#80ca74; --warn:#e0a15f; --shadow:0 12px 30px rgba(0,0,0,.28);
     }
     *{box-sizing:border-box} html{scroll-behavior:smooth}
-    body{margin:0;font-family:Inter,sans-serif;background:radial-gradient(circle at top right, rgba(1,105,111,.08), transparent 30%),var(--bg);color:var(--text)}
+    body{margin:0;font-family:Inter,sans-serif;background:radial-gradient(circle at top right,rgba(1,105,111,.08),transparent 30%),var(--bg);color:var(--text)}
     .wrap{max-width:1320px;margin:auto;padding:24px}
     .top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:18px}
-    .title h1{margin:0 0 10px;font-size:clamp(2rem,4vw,3.3rem);line-height:1.02}
+    .title h1{margin:0 0 10px;font-size:clamp(1.8rem,4vw,3rem);line-height:1.02}
     .title p{margin:0;color:var(--muted);max-width:78ch;line-height:1.6}
     .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
     .btn,.status{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:12px 14px;border-radius:999px;font:inherit}
-    .btn{cursor:pointer;min-height:44px}.status{color:var(--muted)}
-    .grid,.grid2,.grid3{display:grid;gap:16px}.grid{grid-template-columns:1.15fr .85fr}.grid2{grid-template-columns:repeat(4,1fr)}.grid3{grid-template-columns:repeat(2,1fr)}
+    .btn{cursor:pointer;min-height:44px} .status{color:var(--muted)}
+    .grid{display:grid;gap:16px;grid-template-columns:1.15fr .85fr}
+    .grid2{display:grid;gap:16px;grid-template-columns:repeat(4,1fr)}
+    .grid3{display:grid;gap:16px;grid-template-columns:repeat(2,1fr)}
     .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;box-shadow:var(--shadow)}
-    .hero{background:linear-gradient(180deg, color-mix(in srgb, var(--federated) 7%, var(--surface)), var(--surface))}
+    .hero{background:linear-gradient(180deg,color-mix(in srgb,var(--federated) 7%,var(--surface)),var(--surface))}
     .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
-    .hero h2,.card h3{margin:0 0 10px}.hero p,.small{color:var(--muted);line-height:1.6}
-    .chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.chip{background:var(--surface-2);border:1px solid var(--border);padding:8px 12px;border-radius:999px;color:var(--muted);font-size:14px}
-    .kpi .tag{display:inline-flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--muted);font-size:14px}.dot{width:10px;height:10px;border-radius:50%}.b{background:var(--baseline)}.f{background:var(--federated)}.a{background:var(--advanced)}
-    .num{font-size:clamp(1.6rem,3vw,2.4rem);font-weight:800}.lbl{color:var(--muted);font-size:14px;margin-top:6px}
-    table{width:100%;border-collapse:collapse;font-size:14px} th,td{padding:12px 10px;border-bottom:1px solid var(--border);text-align:left} th{color:var(--muted);font-weight:600}
-    .best{color:var(--good);font-weight:700}.warn{color:var(--warn);font-weight:700}
+    .hero h2,.card h3{margin:0 0 10px} .hero p,.small{color:var(--muted);line-height:1.6}
+    .chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+    .chip{background:var(--surface-2);border:1px solid var(--border);padding:8px 12px;border-radius:999px;color:var(--muted);font-size:14px}
+    .chip.ok{color:var(--good);border-color:var(--good)}
+    .chip.err{color:var(--warn);border-color:var(--warn)}
+    .kpi .tag{display:inline-flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--muted);font-size:14px}
+    .dot{width:10px;height:10px;border-radius:50%}
+    .b{background:var(--baseline)} .f{background:var(--federated)} .a{background:var(--advanced)}
+    .num{font-size:clamp(1.6rem,3vw,2.4rem);font-weight:800}
+    .lbl{color:var(--muted);font-size:14px;margin-top:6px}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{padding:12px 10px;border-bottom:1px solid var(--border);text-align:left}
+    th{color:var(--muted);font-weight:600}
+    .best{color:var(--good);font-weight:700} .warn{color:var(--warn);font-weight:700}
     canvas{width:100%!important;height:320px!important}
-    pre{white-space:pre-wrap;word-break:break-word;background:var(--surface-2);border:1px solid var(--border);padding:14px;border-radius:14px;color:var(--muted)}
+    .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;margin-left:6px}
+    .badge-green{background:color-mix(in srgb,var(--good) 15%,transparent);color:var(--good)}
+    .badge-orange{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
     ul{margin:0;padding-left:18px;color:var(--muted)} li{margin:0 0 10px}
     code{background:var(--surface-2);padding:2px 8px;border-radius:8px}
-    @media (max-width:1000px){.grid,.grid2,.grid3{grid-template-columns:1fr}.top{flex-direction:column}canvas{height:280px!important}}
+    pre{white-space:pre-wrap;word-break:break-word;background:var(--surface-2);border:1px solid var(--border);padding:14px;border-radius:14px;color:var(--muted);font-size:13px}
+    @media(max-width:1000px){.grid,.grid2,.grid3{grid-template-columns:1fr}.top{flex-direction:column}canvas{height:260px!important}}
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header class="top">
-      <div class="title">
-        <h1>Live Fraud Model Dashboard</h1>
-        <p>This dashboard reads your model evaluation JSON files directly. When your Python evaluation scripts generate new metrics, the page can reflect those updated values on refresh or auto-refresh without changing the HTML manually.</p>
-      </div>
-      <div class="toolbar">
-        <div class="status" id="status">Loading JSON files…</div>
-        <button class="btn" id="refreshBtn">Refresh now</button>
-        <button class="btn" id="autoBtn">Auto refresh: Off</button>
-        <button class="btn" id="themeBtn">Theme</button>
-      </div>
-    </header>
+<div class="wrap">
 
-    <section class="grid">
-      <article class="card hero">
-        <div class="eyebrow">Live binding</div>
-        <h2 id="heroTitle">Waiting for evaluation reports</h2>
-        <p id="heroText">The frontend will normalize three different JSON structures and compare them in one place.</p>
-        <div class="chips">
-          <span class="chip">Baseline JSON</span>
-          <span class="chip">FedAvg JSON</span>
-          <span class="chip">Advanced Federated JSON</span>
-          <span class="chip" id="lastUpdatedChip">Last loaded: --</span>
-        </div>
-      </article>
-      <article class="card">
-        <div class="eyebrow">Expected file paths</div>
-        <pre>baseline/logs/test/evaluation_report.json
+  <header class="top">
+    <div class="title">
+      <h1>XGB-FL: Fraud Detection Model Dashboard</h1>
+      <p>Comparing Centralized XGBoost, Federated MLP (FedAvg), and Federated MLP with Secure Aggregation across 200,000 test transactions with 1.1% fraud rate.</p>
+    </div>
+    <div class="toolbar">
+      <div class="status" id="status">Loading…</div>
+      <button class="btn" id="refreshBtn">↺ Refresh</button>
+      <button class="btn" id="autoBtn">Auto: Off</button>
+      <button class="btn" id="themeBtn">◐ Theme</button>
+    </div>
+  </header>
+
+  <!-- Hero + file status -->
+  <section class="grid" style="margin-bottom:16px">
+    <article class="card hero">
+      <div class="eyebrow">Live JSON binding · MTech Dissertation</div>
+      <h2 id="heroTitle">Loading evaluation results…</h2>
+      <p id="heroText">Fetching the latest evaluation reports from your Python scripts.</p>
+      <div class="chips">
+        <span class="chip" id="chipBaseline">⏳ Baseline</span>
+        <span class="chip" id="chipFederated">⏳ FedAvg</span>
+        <span class="chip" id="chipAdvanced">⏳ SecureAgg</span>
+        <span class="chip" id="chipTime">Last loaded: --</span>
+      </div>
+    </article>
+    <article class="card">
+      <div class="eyebrow">JSON file paths (relative to FL_MAIN_PROJECT root)</div>
+      <pre>baseline/logs/test/evaluation_report.json
 federated/logs/test/evaluation_report.json
-adv_federated/logs/test/adv_fed_evaluation_merged.json</pre>
-        <p class="small">Place this HTML file in your <code>FL_MAIN_PROJECT</code> root folder so these relative paths work directly with your current structure. If your files are elsewhere, update the <code>sources</code> object in the script. The baseline report contains metrics directly under <code>metrics</code>, while the FedAvg report contains multiple evaluation blocks, so this page uses <code>fixed_threshold_evaluation</code> by default. [file:4][file:2]</p>
-      </article>
-    </section>
+adv_federated/logs/secureagg_test/evaluation_report.json</pre>
+      <p class="small">Place this HTML in your <code>FL_MAIN_PROJECT</code> root folder. Each file is read live — rerun your Python evaluation scripts and click Refresh to see updated metrics.</p>
+    </article>
+  </section>
 
-    <section class="grid2" style="margin-top:16px">
-      <article class="card kpi"><div class="tag"><span class="dot b"></span>Baseline</div><div class="num" id="baselineAcc">--</div><div class="lbl">Accuracy</div></article>
-      <article class="card kpi"><div class="tag"><span class="dot f"></span>FedAvg</div><div class="num" id="fedRecall">--</div><div class="lbl">Recall</div></article>
-      <article class="card kpi"><div class="tag"><span class="dot a"></span>Advanced Federated</div><div class="num" id="advF1">--</div><div class="lbl">F1-score</div></article>
-      <article class="card kpi"><div class="tag"><span class="dot b"></span>Current winner</div><div class="num" id="winnerBox" style="font-size:1.15rem">--</div><div class="lbl">Best accuracy now</div></article>
-    </section>
+  <!-- KPI row -->
+  <section class="grid2" style="margin-bottom:16px">
+    <article class="card kpi">
+      <div class="tag"><span class="dot b"></span>Centralized XGBoost</div>
+      <div class="num" id="kpiBaseAcc">--</div>
+      <div class="lbl">Accuracy</div>
+    </article>
+    <article class="card kpi">
+      <div class="tag"><span class="dot f"></span>FedAvg MLP</div>
+      <div class="num" id="kpiFedRecall">--</div>
+      <div class="lbl">Recall</div>
+    </article>
+    <article class="card kpi">
+      <div class="tag"><span class="dot a"></span>SecureAgg MLP</div>
+      <div class="num" id="kpiAdvAuc">--</div>
+      <div class="lbl">ROC-AUC</div>
+    </article>
+    <article class="card kpi">
+      <div class="tag">🏆 Best model</div>
+      <div class="num" id="kpiWinner" style="font-size:1rem;padding-top:6px">--</div>
+      <div class="lbl">by ROC-AUC</div>
+    </article>
+  </section>
 
-    <section class="grid3" style="margin-top:16px">
-      <article class="card">
-        <h3>Metrics comparison</h3>
-        <canvas id="metricsChart"></canvas>
-      </article>
-      <article class="card">
-        <h3>Confusion matrix components</h3>
-        <canvas id="cmChart"></canvas>
-      </article>
-    </section>
+  <!-- Charts -->
+  <section class="grid3" style="margin-bottom:16px">
+    <article class="card">
+      <h3>Performance metrics comparison</h3>
+      <canvas id="metricsChart"></canvas>
+    </article>
+    <article class="card">
+      <h3>Confusion matrix components</h3>
+      <canvas id="cmChart"></canvas>
+    </article>
+  </section>
 
-    <section class="grid" style="margin-top:16px">
-      <article class="card">
-        <h3>Detailed comparison table</h3>
-        <table id="metricsTable">
-          <thead>
-            <tr>
-              <th>Model</th>
-              <th>Threshold</th>
-              <th>Accuracy</th>
-              <th>Precision</th>
-              <th>Recall</th>
-              <th>F1</th>
-              <th>ROC-AUC</th>
-              <th>PR-AUC</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </article>
-      <article class="card">
-        <h3>What updates automatically</h3>
-        <ul>
-          <li>If your new evaluation run writes a higher accuracy into the JSON file, the accuracy card and the chart update on the next refresh.</li>
-          <li>If recall, F1, PR-AUC, or confusion-matrix values change, the table and charts update too.</li>
-          <li>If you want true near-real-time behavior, keep auto-refresh on or have your backend write fresh JSON files periodically.</li>
-        </ul>
-      </article>
-    </section>
-  </div>
+  <!-- Table + privacy note -->
+  <section class="grid">
+    <article class="card">
+      <h3>Detailed comparison table</h3>
+      <table id="metricsTable">
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Threshold</th>
+            <th>Accuracy</th>
+            <th>Precision</th>
+            <th>Recall</th>
+            <th>F1</th>
+            <th>ROC-AUC</th>
+            <th>PR-AUC</th>
+            <th>Privacy</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </article>
+    <article class="card">
+      <h3>Dissertation findings summary</h3>
+      <ul>
+        <li><strong>Centralized XGBoost</strong> has full access to merged data from all banks — highest accuracy expected but requires raw data sharing (no privacy).</li>
+        <li><strong>Federated MLP (FedAvg)</strong> keeps data local at each bank. Only model gradients are shared, providing partial privacy.</li>
+        <li><strong>Federated MLP + SecureAgg</strong> adds cryptographic masking of gradients — even the server cannot see individual bank updates. Full privacy guarantee.</li>
+        <li>The performance gap between centralized and federated models quantifies the <em>privacy cost</em> — a key finding of this dissertation.</li>
+        <li>Recall is prioritized over precision: missing fraud is far costlier than a false alert in banking.</li>
+      </ul>
+    </article>
+  </section>
 
-  <script>
-    const sources = {
-      baseline: './baseline/logs/test/evaluation_report.json',
-      federated: './federated/logs/test/evaluation_report.json',
-      advanced: './adv_federated/logs/test/adv_fed_evaluation_merged.json'
+</div>
+
+<script>
+  // ── File paths ────────────────────────────────────────────────────────────
+  const SOURCES = {
+    baseline:  './baseline/logs/test/evaluation_report.json',
+    federated: './federated/logs/test/evaluation_report.json',
+    advanced:  './adv_federated/logs/secureagg_test/evaluation_report.json'
+  };
+
+  const PRIVACY = {
+    'Centralized XGBoost': '✗ None',
+    'Federated MLP (FedAvg)': '◑ Partial',
+    'SecureAgg MLP': '✓ Full'
+  };
+
+  let metricsChart = null;
+  let cmChart = null;
+  let autoTimer = null;
+
+  const $  = id => document.getElementById(id);
+  const fmt    = v => (v == null || isNaN(+v)) ? '--' : (+v).toFixed(4);
+  const fmtPct = v => (v == null || isNaN(+v)) ? '--' : (+v * 100).toFixed(2) + '%';
+
+  // ── Fetch helper ──────────────────────────────────────────────────────────
+  async function fetchJson(path) {
+    const r = await fetch(path + '?t=' + Date.now());
+    if (!r.ok) throw new Error(`${r.status} ${path}`);
+    return r.json();
+  }
+
+  // ── Normalise all three JSON schemas to a common shape ───────────────────
+  function normalise(raw, name) {
+    // All three now share the same schema from our evaluate scripts
+    return {
+      name,
+      threshold: raw.threshold ?? null,
+      metrics:   raw.metrics   ?? {},
+      cm:        raw.confusion_matrix ?? {}
     };
+  }
 
-    let metricsChart = null;
-    let cmChart = null;
-    let autoTimer = null;
+  // ── Colours per model ─────────────────────────────────────────────────────
+  function color(name) {
+    const s = getComputedStyle(document.documentElement);
+    if (name.includes('XGBoost'))   return s.getPropertyValue('--baseline').trim();
+    if (name.includes('FedAvg'))    return s.getPropertyValue('--federated').trim();
+    return s.getPropertyValue('--advanced').trim();
+  }
 
-    const $ = (id) => document.getElementById(id);
-    const fmt = (v) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '--' : Number(v).toFixed(4);
-    const fmtPct = (v) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '--' : (Number(v) * 100).toFixed(2) + '%';
+  // ── Update chip status ────────────────────────────────────────────────────
+  function chipOk(id, label)  { $(id).textContent = '✓ ' + label; $(id).className = 'chip ok'; }
+  function chipErr(id, label) { $(id).textContent = '✗ ' + label; $(id).className = 'chip err'; }
 
-    function setStatus(text) {
-      $('status').textContent = text;
-    }
+  // ── Table ─────────────────────────────────────────────────────────────────
+  function buildTable(models) {
+    const keys = ['accuracy','precision','recall','f1_score','roc_auc','pr_auc'];
+    const best = {};
+    keys.forEach(k => best[k] = Math.max(...models.map(m => +m.metrics[k] || 0)));
 
-    async function fetchJson(path) {
-      const res = await fetch(path + '?ts=' + Date.now());
-      if (!res.ok) throw new Error(`Failed to load ${path} (${res.status})`);
-      return await res.json();
-    }
+    const tbody = document.querySelector('#metricsTable tbody');
+    tbody.innerHTML = '';
+    models.forEach(m => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${m.name}</strong></td>
+        <td>${fmt(m.threshold)}</td>
+        <td class="${+m.metrics.accuracy === best.accuracy ? 'best' : ''}">${fmt(m.metrics.accuracy)}</td>
+        <td class="${+m.metrics.precision === best.precision ? 'best' : ''}">${fmt(m.metrics.precision)}</td>
+        <td class="${+m.metrics.recall === best.recall ? 'best' : ''}">${fmt(m.metrics.recall)}</td>
+        <td class="${+m.metrics.f1_score === best.f1_score ? 'best' : ''}">${fmt(m.metrics.f1_score)}</td>
+        <td class="${+m.metrics.roc_auc === best.roc_auc ? 'best' : ''}">${fmt(m.metrics.roc_auc)}</td>
+        <td class="${+m.metrics.pr_auc === best.pr_auc ? 'best' : ''}">${fmt(m.metrics.pr_auc)}</td>
+        <td>${PRIVACY[m.name] ?? '--'}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
 
-    function normalizeBaseline(data) {
-      return {
-        name: 'Baseline',
-        color: getComputedStyle(document.documentElement).getPropertyValue('--baseline').trim(),
-        threshold: data.threshold,
-        metrics: data.metrics,
-        cm: data.confusion_matrix
-      };
-    }
+  // ── Charts ────────────────────────────────────────────────────────────────
+  function buildCharts(models) {
+    const s    = getComputedStyle(document.documentElement);
+    const text = s.getPropertyValue('--text').trim();
+    const muted= s.getPropertyValue('--muted').trim();
+    const grid = 'rgba(127,127,127,.15)';
 
-    function normalizeFedAvg(data) {
-      return {
-        name: 'FedAvg',
-        color: getComputedStyle(document.documentElement).getPropertyValue('--federated').trim(),
-        threshold: data.threshold ?? null,
-        metrics: data.metrics ?? {},
-        cm: data.confusion_matrix ?? {}
-      };
-    }
+    if (metricsChart) metricsChart.destroy();
+    if (cmChart)      cmChart.destroy();
 
-    function normalizeAdvanced(data) {
-      return {
-        name: 'Advanced Federated',
-        color: getComputedStyle(document.documentElement).getPropertyValue('--advanced').trim(),
-        threshold: data.threshold,
-        metrics: data.metrics,
-        cm: data.confusion_matrix
-      };
-    }
-
-    function buildTable(models) {
-      const tbody = document.querySelector('#metricsTable tbody');
-      tbody.innerHTML = '';
-
-      const best = {
-        accuracy: Math.max(...models.map(m => Number(m.metrics.accuracy))),
-        precision: Math.max(...models.map(m => Number(m.metrics.precision))),
-        recall: Math.max(...models.map(m => Number(m.metrics.recall))),
-        f1: Math.max(...models.map(m => Number(m.metrics.f1_score))),
-        roc: Math.max(...models.map(m => Number(m.metrics.roc_auc))),
-        pr: Math.max(...models.map(m => Number(m.metrics.pr_auc)))
-      };
-
-      for (const m of models) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>${m.name}</td>
-          <td>${fmt(m.threshold)}</td>
-          <td class="${m.metrics.accuracy === best.accuracy ? 'best' : ''}">${fmt(m.metrics.accuracy)}</td>
-          <td class="${m.metrics.precision === best.precision ? 'best' : ''}">${fmt(m.metrics.precision)}</td>
-          <td class="${m.metrics.recall === best.recall ? 'best' : ''}">${fmt(m.metrics.recall)}</td>
-          <td class="${m.metrics.f1_score === best.f1 ? 'best' : ''}">${fmt(m.metrics.f1_score)}</td>
-          <td class="${m.metrics.roc_auc === best.roc ? 'best' : ''}">${fmt(m.metrics.roc_auc)}</td>
-          <td class="${m.metrics.pr_auc === best.pr ? 'best' : ''}">${fmt(m.metrics.pr_auc)}</td>
-        `;
-        tbody.appendChild(tr);
-      }
-    }
-
-    function buildCharts(models) {
-      const text = getComputedStyle(document.documentElement).getPropertyValue('--text').trim();
-      const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
-      const grid = 'rgba(127,127,127,.15)';
-
-      if (metricsChart) metricsChart.destroy();
-      if (cmChart) cmChart.destroy();
-
-      metricsChart = new Chart($('metricsChart'), {
-        type: 'bar',
-        data: {
-          labels: ['Accuracy', 'Precision', 'Recall', 'F1', 'ROC-AUC', 'PR-AUC'],
-          datasets: models.map(m => ({
-            label: m.name,
-            data: [m.metrics.accuracy, m.metrics.precision, m.metrics.recall, m.metrics.f1_score, m.metrics.roc_auc, m.metrics.pr_auc],
-            backgroundColor: m.color,
-            borderRadius: 8
-          }))
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: text } } },
-          scales: {
-            x: { ticks: { color: muted }, grid: { color: grid } },
-            y: { min: 0, max: 1, ticks: { color: muted }, grid: { color: grid } }
-          }
+    metricsChart = new Chart($('metricsChart'), {
+      type: 'bar',
+      data: {
+        labels: ['Accuracy','Precision','Recall','F1','ROC-AUC','PR-AUC'],
+        datasets: models.map(m => ({
+          label: m.name,
+          data:  ['accuracy','precision','recall','f1_score','roc_auc','pr_auc'].map(k => +m.metrics[k] || 0),
+          backgroundColor: color(m.name),
+          borderRadius: 8
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: text } } },
+        scales: {
+          x: { ticks:{color:muted}, grid:{color:grid} },
+          y: { min:0, max:1, ticks:{color:muted}, grid:{color:grid} }
         }
-      });
-
-      cmChart = new Chart($('cmChart'), {
-        type: 'bar',
-        data: {
-          labels: ['TN', 'FP', 'FN', 'TP'],
-          datasets: models.map(m => ({
-            label: m.name,
-            data: [m.cm.tn, m.cm.fp, m.cm.fn, m.cm.tp],
-            backgroundColor: m.color,
-            borderRadius: 8
-          }))
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: text } } },
-          scales: {
-            x: { ticks: { color: muted }, grid: { color: grid } },
-            y: { ticks: { color: muted }, grid: { color: grid } }
-          }
-        }
-      });
-    }
-
-    function updateHeader(models) {
-      const bestAccuracyModel = [...models].sort((a, b) => b.metrics.accuracy - a.metrics.accuracy)[0];
-      const bestRecallModel = [...models].sort((a, b) => b.metrics.recall - a.metrics.recall)[0];
-      $('heroTitle').textContent = `${bestAccuracyModel.name} leads accuracy, ${bestRecallModel.name} leads recall`;
-      $('heroText').textContent = 'This page does not keep metric values hardcoded. It fetches the latest JSON reports, normalizes the different schemas, and redraws the charts and table from current file contents.';
-      $('baselineAcc').textContent = fmtPct(models.find(m => m.name === 'Baseline')?.metrics.accuracy);
-      $('fedRecall').textContent = fmtPct(models.find(m => m.name === 'FedAvg')?.metrics.recall);
-      $('advF1').textContent = fmt(models.find(m => m.name === 'Advanced Federated')?.metrics.f1_score);
-      $('winnerBox').textContent = `${bestAccuracyModel.name} (${fmtPct(bestAccuracyModel.metrics.accuracy)})`;
-      $('lastUpdatedChip').textContent = 'Last loaded: ' + new Date().toLocaleTimeString();
-    }
-
-    async function loadDashboard() {
-      try {
-        setStatus('Loading latest JSON files…');
-        const [baselineRaw, fedRaw, advRaw] = await Promise.all([
-          fetchJson(sources.baseline),
-          fetchJson(sources.federated),
-          fetchJson(sources.advanced)
-        ]);
-
-        const models = [
-          normalizeBaseline(baselineRaw),
-          normalizeFedAvg(fedRaw),
-          normalizeAdvanced(advRaw)
-        ];
-
-        updateHeader(models);
-        buildTable(models);
-        buildCharts(models);
-        setStatus('Loaded successfully from JSON files');
-      } catch (err) {
-        console.error(err);
-        setStatus('Could not load JSON files. Check file paths in the script.');
-        $('heroTitle').textContent = 'Unable to locate evaluation JSON files';
-        $('heroText').textContent = err.message;
       }
-    }
+    });
 
-    $('refreshBtn').addEventListener('click', loadDashboard);
+    cmChart = new Chart($('cmChart'), {
+      type: 'bar',
+      data: {
+        labels: ['True Neg (TN)','False Pos (FP)','False Neg (FN)','True Pos (TP)'],
+        datasets: models.map(m => ({
+          label: m.name,
+          data:  [m.cm.tn, m.cm.fp, m.cm.fn, m.cm.tp],
+          backgroundColor: color(m.name),
+          borderRadius: 8
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: text } } },
+        scales: {
+          x: { ticks:{color:muted}, grid:{color:grid} },
+          y: { ticks:{color:muted}, grid:{color:grid} }
+        }
+      }
+    });
+  }
 
-    $('autoBtn').addEventListener('click', () => {
-      if (autoTimer) {
-        clearInterval(autoTimer);
-        autoTimer = null;
-        $('autoBtn').textContent = 'Auto refresh: Off';
+  // ── KPIs + hero ───────────────────────────────────────────────────────────
+  function updateKpis(models) {
+    const base = models.find(m => m.name === 'Centralized XGBoost');
+    const fed  = models.find(m => m.name === 'Federated MLP (FedAvg)');
+    const adv  = models.find(m => m.name === 'SecureAgg MLP');
+
+    $('kpiBaseAcc').textContent   = fmtPct(base?.metrics.accuracy);
+    $('kpiFedRecall').textContent = fmtPct(fed?.metrics.recall);
+    $('kpiAdvAuc').textContent    = fmt(adv?.metrics.roc_auc);
+
+    const winner = [...models].sort((a,b) => (+b.metrics.roc_auc||0) - (+a.metrics.roc_auc||0))[0];
+    $('kpiWinner').textContent = `${winner.name}\n(AUC ${fmt(winner.metrics.roc_auc)})`;
+
+    const bestRecall = [...models].sort((a,b) => (+b.metrics.recall||0) - (+a.metrics.recall||0))[0];
+    $('heroTitle').textContent = `${winner.name} leads AUC · ${bestRecall.name} leads recall`;
+    $('heroText').textContent  =
+      `Test set: 200,000 transactions · Fraud rate: 1.10% · ` +
+      `Best ROC-AUC: ${fmt(winner.metrics.roc_auc)} (${winner.name}) · ` +
+      `Best Recall: ${fmtPct(bestRecall.metrics.recall)} (${bestRecall.name})`;
+
+    $('chipTime').textContent = 'Last loaded: ' + new Date().toLocaleTimeString();
+  }
+
+  // ── Main load ─────────────────────────────────────────────────────────────
+  async function loadDashboard() {
+    $('status').textContent = 'Loading…';
+
+    const results = await Promise.allSettled([
+      fetchJson(SOURCES.baseline),
+      fetchJson(SOURCES.federated),
+      fetchJson(SOURCES.advanced)
+    ]);
+
+    const defs = [
+      { id:'chipBaseline',  name:'Centralized XGBoost',    label:'Baseline' },
+      { id:'chipFederated', name:'Federated MLP (FedAvg)', label:'FedAvg' },
+      { id:'chipAdvanced',  name:'SecureAgg MLP',          label:'SecureAgg' }
+    ];
+
+    const models = [];
+    let anyFailed = false;
+
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') {
+        chipOk(defs[i].id, defs[i].label);
+        models.push(normalise(r.value, defs[i].name));
       } else {
-        autoTimer = setInterval(loadDashboard, 5000);
-        $('autoBtn').textContent = 'Auto refresh: 5s';
-        loadDashboard();
+        chipErr(defs[i].id, defs[i].label + ' (missing)');
+        anyFailed = true;
+        console.warn(r.reason);
       }
     });
 
-    $('themeBtn').addEventListener('click', () => {
-      const root = document.documentElement;
-      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      root.setAttribute('data-theme', next);
-      loadDashboard();
-    });
+    if (models.length === 0) {
+      $('status').textContent = 'No JSON files found — check file paths.';
+      $('heroTitle').textContent = 'Could not load any evaluation reports';
+      $('heroText').textContent  = 'Run your Python evaluate scripts first, then refresh.';
+      return;
+    }
 
-    loadDashboard();
-  </script>
+    updateKpis(models);
+    buildTable(models);
+    buildCharts(models);
+
+    $('status').textContent = anyFailed
+      ? `Loaded ${models.length}/3 files (some missing)`
+      : 'All 3 models loaded successfully';
+  }
+
+  // ── Controls ──────────────────────────────────────────────────────────────
+  $('refreshBtn').addEventListener('click', loadDashboard);
+
+  $('autoBtn').addEventListener('click', () => {
+    if (autoTimer) {
+      clearInterval(autoTimer); autoTimer = null;
+      $('autoBtn').textContent = 'Auto: Off';
+    } else {
+      autoTimer = setInterval(loadDashboard, 5000);
+      $('autoBtn').textContent = 'Auto: 5s';
+      loadDashboard();
+    }
+  });
+
+  $('themeBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    if (metricsChart || cmChart) loadDashboard();
+  });
+
+  loadDashboard();
+</script>
 </body>
 </html>

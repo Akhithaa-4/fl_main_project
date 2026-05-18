@@ -32,7 +32,8 @@ from sklearn.utils.class_weight import (
 )
 
 try:
-    from imblearn.over_sampling import SMOTE
+    from imblearn.over_sampling import SMOTE, ADASYN
+    from imblearn.combine import SMOTEENN
     SMOTE_AVAILABLE = True
 except ImportError:
     SMOTE_AVAILABLE = False
@@ -160,35 +161,24 @@ class BankClient:
             'device_os_linux',
             'device_os_macintosh',
             'device_os_other',
-            'device_os_windows'
+            'device_os_windows',
         ]
 
         # ==================================================
-        # NEURAL NETWORK
+        # NEURAL NETWORK — 48 input features
         # ==================================================
 
         self.local_model = MLPClassifier(
-
-            hidden_layer_sizes=(256, 128, 64),
-
+            hidden_layer_sizes=(512, 256, 128, 64),
             activation='relu',
-
             solver='adam',
-
-            alpha=0.0005,
-
+            alpha=0.0003,
             batch_size=256,
-
             learning_rate='adaptive',
-
             learning_rate_init=0.001,
-
-            max_iter=50,
-
+            max_iter=1,
             random_state=42,
-
             warm_start=False,
-
             verbose=False
         )
 
@@ -400,9 +390,11 @@ class BankClient:
                 if b'\n' in data:
                     break
 
-            return json.loads(
+            # Only parse up to first newline; keep remainder for next call
+            line, _, remainder = data.partition(b'\n')
 
-                data.decode(
+            return json.loads(
+                line.decode(
                     'utf-8',
                     errors='ignore'
                 ).strip()
@@ -443,27 +435,105 @@ class BankClient:
             self.X_train
         )
 
-        # ── SMOTE oversampling ──────────────────────────────
+        # ── Resampling ──────────────────────────────────────
+        # Strategy: use ALL real fraud cases (8,823 per bank)
+        # with legitimate undersampled to 9x fraud count.
+        # This gives ~10% fraud ratio during training.
+        #
+        # Why 10%:
+        #   Real test distribution = 1.1% fraud
+        #   Training at 10% = 9x oversampling (moderate)
+        #   Training at 25% = 23x oversampling (too aggressive)
+        #   10-20% gives best generalisation for 1% base rate
+        #
+        # ALL 8,823 real fraud cases used for SMOTE
+        # interpolation — 5x more than original 1,765.
         if SMOTE_AVAILABLE:
             fraud_count = int(np.sum(self.y_train == 1))
             legit_count = int(np.sum(self.y_train == 0))
-            target_fraud = max(int(legit_count * 0.25), fraud_count)
+
+            # 9x fraud → ~10% fraud ratio
+            # Cap at 80,000 to keep round under 2 minutes
+            target_legit = min(fraud_count * 9, 80000)
+
             try:
-                smote = SMOTE(
-                    sampling_strategy={1: target_fraud},
-                    k_neighbors=min(5, fraud_count - 1),
+                from imblearn.under_sampling import RandomUnderSampler
+
+                # Stage 1: Undersample legitimate only
+                # ALL real fraud kept — never undersample fraud
+                rus = RandomUnderSampler(
+                    sampling_strategy={0: target_legit},
                     random_state=42
                 )
-                X_res, y_res = smote.fit_resample(
+                X_under, y_under = rus.fit_resample(
                     X_train_scaled, self.y_train
                 )
-                print(
-                    f"  SMOTE: {fraud_count} → "
-                    f"{int(np.sum(y_res==1))} fraud samples"
+
+                # Stage 2: Plain SMOTE only — no ENN cleaning
+                # SMOTEENN's ENN step removes real fraud cases
+                # that are near the boundary, sometimes leaving
+                # zero fraud in y_res which crashes partial_fit.
+                # Plain SMOTE only adds synthetic samples, never
+                # removes real ones — safe and reliable.
+                target_fraud_smote = min(
+                    int(target_legit * 0.13),
+                    fraud_count * 2
                 )
+
+                if target_fraud_smote > fraud_count:
+                    smote = SMOTE(
+                        sampling_strategy={1: target_fraud_smote},
+                        k_neighbors=min(5, fraud_count - 1),
+                        random_state=42
+                    )
+                    try:
+                        X_res, y_res = smote.fit_resample(
+                            X_under, y_under
+                        )
+                    except Exception as sm_err:
+                        print(f"  SMOTE error ({sm_err}), using undersampled")
+                        X_res, y_res = X_under, y_under
+                else:
+                    X_res, y_res = X_under, y_under
+
+                # Safety check — ensure both classes present
+                # If ENN or any step removed all fraud, fall back
+                if len(np.unique(y_res)) < 2:
+                    print("  Warning: only one class after resampling, "
+                          "restoring all fraud")
+                    idx0 = np.where(self.y_train == 0)[0]
+                    idx1 = np.where(self.y_train == 1)[0]
+                    from sklearn.utils import resample as sk_resample
+                    idx0_s = sk_resample(
+                        idx0, n_samples=min(target_legit, legit_count),
+                        random_state=42
+                    )
+                    idx_all = np.concatenate([idx0_s, idx1])
+                    X_res = X_train_scaled[idx_all]
+                    y_res = self.y_train[idx_all]
+
+                total_fraud = int(np.sum(y_res == 1))
+                synth_fraud = total_fraud - fraud_count
+                print(
+                    f"  Resampled: {len(y_res)} total, "
+                    f"{total_fraud} fraud "
+                    f"({100*np.mean(y_res==1):.1f}%) "
+                    f"[{fraud_count} real + {synth_fraud} synthetic]"
+                )
+
             except Exception as e:
-                print(f"  SMOTE skipped ({e}), using original data")
-                X_res, y_res = X_train_scaled, self.y_train
+                print(f"  Resampling skipped ({e}), using all fraud")
+                idx0 = np.where(self.y_train == 0)[0]
+                idx1 = np.where(self.y_train == 1)[0]
+                from sklearn.utils import resample as sk_resample
+                idx0_s = sk_resample(
+                    idx0,
+                    n_samples=min(target_legit, legit_count),
+                    random_state=42
+                )
+                idx_all = np.concatenate([idx0_s, idx1])
+                X_res = X_train_scaled[idx_all]
+                y_res = self.y_train[idx_all]
         else:
             print("  imblearn not installed — pip install imbalanced-learn")
             X_res, y_res = X_train_scaled, self.y_train
@@ -473,69 +543,57 @@ class BankClient:
             y=y_res
         )
 
-        # ── Train fresh from global checkpoint ──────────────
-        # fit() re-initialises weights randomly, so we first do
-        # a 1-iteration fit to build the architecture, then
-        # overwrite with the global weights, then continue training.
+        classes = np.array([0, 1])
+
+        # ── Train: partial_fit for multiple passes ───────────
+        # We use partial_fit in a manual loop to simulate fit()
+        # while still being able to inject global weights and
+        # keep the architecture consistent across rounds.
+        n_epochs = 25
+        n_samples = len(y_res)
+        batch_size = 512
+        rng = np.random.RandomState(42)
+
+        # Inject global weights if available (rounds 2+)
         if self._global_weights_pending is not None:
-            # Step 1: 1-iter fit just to initialise layer shapes
-            quick_model = MLPClassifier(
-                hidden_layer_sizes=(256, 128, 64),
-                activation='relu',
-                solver='adam',
-                alpha=0.0005,
-                batch_size=256,
-                learning_rate='adaptive',
-                learning_rate_init=0.001,
-                max_iter=1,
-                warm_start=False,
-                random_state=42,
-                verbose=False
-            )
-            quick_model.fit(X_res, y_res)
-
-            # Step 2: inject global weights
-            quick_model.coefs_ = [
-                np.array(w)
-                for w in self._global_weights_pending['coefs']
-            ]
-            quick_model.intercepts_ = [
-                np.array(b)
-                for b in self._global_weights_pending['intercepts']
-            ]
-
-            # Step 3: continue training from global checkpoint
-            quick_model.max_iter = 50
-            quick_model.warm_start = True
-            quick_model.fit(
-                X_res, y_res,
-                sample_weight=sample_weights
-            )
-            self.local_model = quick_model
+            if hasattr(self.local_model, 'coefs_'):
+                self.local_model.coefs_ = [
+                    np.array(w)
+                    for w in self._global_weights_pending['coefs']
+                ]
+                self.local_model.intercepts_ = [
+                    np.array(b)
+                    for b in self._global_weights_pending['intercepts']
+                ]
             self._global_weights_pending = None
 
-        else:
-            # Round 1: no global weights yet, train from scratch
-            self.local_model = MLPClassifier(
-                hidden_layer_sizes=(256, 128, 64),
-                activation='relu',
-                solver='adam',
-                alpha=0.0005,
-                batch_size=256,
-                learning_rate='adaptive',
-                learning_rate_init=0.001,
-                max_iter=50,
-                warm_start=False,
-                random_state=42,
-                verbose=False
-            )
-            self.local_model.fit(
-                X_res, y_res,
-                sample_weight=sample_weights
-            )
+        for epoch in range(n_epochs):
+            idx = rng.permutation(n_samples)
+            X_shuffled = X_res[idx]
+            y_shuffled = y_res[idx]
+            w_shuffled = sample_weights[idx]
 
+            for start in range(0, n_samples, batch_size):
+                end = min(start + batch_size, n_samples)
+                self.local_model.partial_fit(
+                    X_shuffled[start:end],
+                    y_shuffled[start:end],
+                    classes=classes,
+                    sample_weight=w_shuffled[start:end]
+                )
+
+        print(f"  Training complete ({n_epochs} epochs)")
+
+        # Sample 20k for accuracy check
+        # score() on 800k needs 3GB RAM — use sample instead
+        n_check  = min(20000, len(self.y_train))
+        rng_chk  = np.random.RandomState(99)
+        idx_chk  = rng_chk.choice(
+            len(self.y_train), n_check, replace=False
+        )
         acc = self.local_model.score(
-            X_train_scaled, self.y_train
+            X_train_scaled[idx_chk],
+            self.y_train[idx_chk]
         )
 
         print(
@@ -648,15 +706,26 @@ class BankClient:
             f"Evaluating local model..."
         )
 
-        X_scaled = self.scaler.transform(
-            self.X_train
-        )
+        # Stratified 20k sample for evaluation
+        # predict_proba on 800k needs 3GB RAM — use sample
+        n_eval = min(20000, len(self.y_train))
+        rng_ev = np.random.RandomState(42)
+        idx0   = np.where(self.y_train == 0)[0]
+        idx1   = np.where(self.y_train == 1)[0]
+        n1     = max(10, int(n_eval * self.y_train.mean()))
+        n0     = n_eval - n1
+        idx0_s = rng_ev.choice(idx0, min(n0, len(idx0)), replace=False)
+        idx1_s = rng_ev.choice(idx1, min(n1, len(idx1)), replace=False)
+        idx_s  = np.concatenate([idx0_s, idx1_s])
 
-        y_proba = self.local_model.predict_proba(X_scaled)[:, 1]
+        X_eval = self.scaler.transform(self.X_train[idx_s])
+        y_eval = self.y_train[idx_s]
+
+        y_proba = self.local_model.predict_proba(X_eval)[:, 1]
 
         precision_curve, recall_curve, thresholds = (
             precision_recall_curve(
-                self.y_train,
+                y_eval,
                 y_proba
             )
         )
@@ -693,30 +762,30 @@ class BankClient:
         metrics = {
 
             "accuracy": accuracy_score(
-                self.y_train,
+                y_eval,
                 y_pred
             ),
 
             "precision": precision_score(
-                self.y_train,
+                y_eval,
                 y_pred,
                 zero_division=0
             ),
 
             "recall": recall_score(
-                self.y_train,
+                y_eval,
                 y_pred,
                 zero_division=0
             ),
 
             "f1": f1_score(
-                self.y_train,
+                y_eval,
                 y_pred,
                 zero_division=0
             ),
 
             "auc": roc_auc_score(
-                self.y_train,
+                y_eval,
                 y_proba
             )
         }
@@ -804,8 +873,8 @@ class BankClient:
                         msg['global_weights']
                     )
 
-                self.train_local_model()
-
+                # Send pubkey FIRST so server doesn't timeout
+                # waiting while we do expensive SMOTE+fit training
                 pub = self._generate_dh_keypair()
 
                 self.send_message({
@@ -819,14 +888,28 @@ class BankClient:
                     'pubkey': pub
                 })
 
+                # Train after pubkey is sent
+                # (training result used when secagg_pubkeys arrives)
+                try:
+                    self.train_local_model()
+                except Exception as e:
+                    print(f"✗ Training error: {e}")
+                    import traceback
+                    traceback.print_exc()
+
             elif msg['type'] == 'secagg_pubkeys':
 
-                self.send_masked_local_update(
+                try:
+                    self.send_masked_local_update(
 
-                    msg['round'],
+                        msg['round'],
 
-                    msg['pubkeys']
-                )
+                        msg['pubkeys']
+                    )
+                except Exception as e:
+                    print(f"✗ Masked update error: {e}")
+                    import traceback
+                    traceback.print_exc()
 
             elif msg['type'] == 'request_metrics':
 
@@ -961,4 +1044,3 @@ if __name__ == "__main__":
                 if client.socket:
 
                     client.socket.close()
-                    

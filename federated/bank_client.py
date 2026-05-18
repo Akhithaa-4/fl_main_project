@@ -9,15 +9,15 @@ from pandas.api.types import is_numeric_dtype
 import sys
 import time
 import warnings
+from sklearn.utils.class_weight import compute_sample_weight
 
 warnings.filterwarnings("ignore")
 
 class BankClient:
-    def __init__(self, bank_id, train_path, val_path, label_column='fraud_bool',
+    def __init__(self, bank_id, dataset_path, label_column='fraud_bool',
                  server_host='localhost', server_port=5000):
         self.bank_id = bank_id
-        self.train_path = train_path
-        self.val_path = val_path
+        self.dataset_path = dataset_path
         self.label_column = label_column
         self.server_host = server_host
         self.server_port = server_port
@@ -30,74 +30,192 @@ class BankClient:
 
         # Neural Network Model (MLP)
         self.local_model = MLPClassifier(
-            hidden_layer_sizes=(128, 64),
-            activation='relu',
-            solver='adam',
-            alpha=0.0005,
-            batch_size=256,
-            learning_rate='adaptive',
-            learning_rate_init=0.002,
-            max_iter=5,  # 5 Epochs per round
-            random_state=42,
-            warm_start=True,
-            verbose=False
+
+        hidden_layer_sizes=(256, 128, 64),
+
+        activation='relu',
+
+        solver='adam',
+
+        alpha=0.001,
+
+        batch_size=512,
+
+        learning_rate='adaptive',
+
+        learning_rate_init=0.001,
+
+        max_iter=10,
+
+        random_state=42,
+
+        warm_start=True,
+
+        verbose=False
+    )
+    def preprocess_csv(self, filepath):
+
+        df = pd.read_csv(filepath)
+
+        # SAME sampling as centralized
+        df = df.groupby(
+            "fraud_bool",
+            group_keys=False
+        ).apply(
+            lambda x: x.sample(
+                frac=0.15,
+                random_state=42
+            )
         )
 
-    def preprocess_csv(self, filepath):
-        """Load and encode CSV data"""
-        df = pd.read_csv(filepath)
-        if self.label_column not in df.columns:
-            print(f"✗ Label column '{self.label_column}' not found")
-            return None, None
-
         y = df[self.label_column].values
-        X_df = df.drop(columns=[self.label_column])
 
-        # Encode non-numeric columns
-        for col in X_df.columns:
-            if not is_numeric_dtype(X_df[col]):
-                X_df[col] = X_df[col].astype("category").cat.codes
+        X_df = df.drop(
+            columns=[self.label_column]
+        )
 
-        X = X_df.values
+        # SAME encoding as centralized
+        X_df = pd.get_dummies(
+            X_df,
+            drop_first=True
+        )
+
+        # --------------------------------------------------
+        # GLOBAL FEATURE ALIGNMENT
+        # --------------------------------------------------
+
+        GLOBAL_FEATURES = [
+
+            'income',
+            'name_email_similarity',
+            'prev_address_months_count',
+            'current_address_months_count',
+            'customer_age',
+            'days_since_request',
+            'intended_balcon_amount',
+            'zip_count_4w',
+            'velocity_6h',
+            'velocity_24h',
+            'velocity_4w',
+            'bank_branch_count_8w',
+            'date_of_birth_distinct_emails_4w',
+            'credit_risk_score',
+            'email_is_free',
+            'phone_home_valid',
+            'phone_mobile_valid',
+            'bank_months_count',
+            'has_other_cards',
+            'proposed_credit_limit',
+            'foreign_request',
+            'session_length_in_minutes',
+            'keep_alive_session',
+            'device_distinct_emails_8w',
+
+            'payment_type_AA',
+            'payment_type_AB',
+            'payment_type_AC',
+            'payment_type_AD',
+            'payment_type_AE',
+
+            'employment_status_CA',
+            'employment_status_CB',
+            'employment_status_CC',
+            'employment_status_CD',
+            'employment_status_CE',
+            'employment_status_CF',
+
+            'housing_status_BA',
+            'housing_status_BB',
+            'housing_status_BC',
+            'housing_status_BD',
+            'housing_status_BE',
+            'housing_status_BF',
+            'housing_status_BG',
+
+            'source_INTERNET',
+            'source_TELEAPP',
+
+            'device_os_linux',
+            'device_os_macintosh',
+            'device_os_other',
+            'device_os_windows'
+        ]
+
+        # Add missing columns
+        for col in GLOBAL_FEATURES:
+
+            if col not in X_df.columns:
+
+                X_df[col] = 0
+
+        # Keep exact order
+        X_df = X_df[GLOBAL_FEATURES]
+
+        X = X_df.astype(np.float32).values
+
         return X, y
 
     def load_data(self):
-        """Load pre-split train.csv and test.csv (NO internal split)"""
+
         print(f"\n{'='*60}")
-        print(f"BANK {self.bank_id}: Loading Pre-Split Data")
+        print(f"BANK {self.bank_id}: Loading Variant Dataset")
         print(f"{'='*60}")
 
         try:
-            # Load training data
-            X_train, y_train = self.preprocess_csv(self.train_path)
-            if X_train is None:
-                return False
 
-            print(f"✓ Train data loaded: {self.train_path}")
-            print(f" Samples: {len(X_train)} | Fraud: {np.sum(y_train == 1)}")
+            df = pd.read_csv(self.dataset_path)
 
-            # Load validation/test data
-            X_val, y_val = self.preprocess_csv(self.val_path)
-            if X_val is None:
-                return False
+            
+            print(f"Loaded: {len(df)} rows")
 
-            print(f"✓ Val/Test data loaded: {self.val_path}")
-            print(f" Samples: {len(X_val)} | Fraud: {np.sum(y_val == 1)}")
+            print(
+                f"Fraud rate: "
+                f"{df['fraud_bool'].mean():.6f}"
+            )
 
-            self.X_train = X_train
-            self.y_train = y_train
-            self.X_val = X_val
-            self.y_val = y_val
+            X, y = self.preprocess_csv(
+                self.dataset_path
+            )
 
-            # Fit scaler ONLY on training data
+            from sklearn.model_selection import train_test_split
+
+            self.X_train, self.X_val, \
+            self.y_train, self.y_val = train_test_split(
+                X,
+                y,
+                test_size=0.25,
+                stratify=y,
+                random_state=42
+            )
+
             self.scaler.fit(self.X_train)
-            print(f"✓ Scaler fitted on {len(X_train)} training samples")
-            print("✓ Data ready for training (NO internal split applied)")
+            import joblib
+
+            if self.bank_id == 1:
+
+                joblib.dump(
+                    self.scaler,
+                    "fedavg_production_scaler.pkl"
+                )
+
+                print(
+                    "✓ Production scaler saved"
+                )
+
+            print(
+                f"Train: {len(self.X_train)}"
+            )
+
+            print(
+                f"Validation: {len(self.X_val)}"
+            )
 
             return True
 
         except Exception as e:
+
             print(f"✗ Error loading data: {e}")
+
             return False
 
     def connect_to_server(self):
@@ -189,31 +307,49 @@ class BankClient:
                                   title=f"[Bank {self.bank_id}] Received Global Weights from FedAvg")
 
     def train_local_model(self):
-        print(f"\n[Bank {self.bank_id}] Training local Neural Network...")
-        X_train_scaled = self.scaler.transform(self.X_train)
 
-        classes = np.unique(self.y_train)
+        print(
+            f"\n[Bank {self.bank_id}] "
+            f"Training local Neural Network..."
+        )
 
-        # Manual class balancing
-        fraud_idx = np.where(self.y_train == 1)[0]
-        legit_idx = np.where(self.y_train == 0)[0]
+        X_train_scaled = self.scaler.transform(
+            self.X_train
+        )
 
-        n_samples = len(self.X_train)
-        n_batch = min(n_samples, 50000)
+        classes = np.unique(
+            self.y_train
+        )
 
-        batch_fraud_idx = np.random.choice(fraud_idx, n_batch // 2, replace=True)
-        batch_legit_idx = np.random.choice(legit_idx, n_batch // 2, replace=False)
+        sample_weights = compute_sample_weight(
 
-        batch_idx = np.concatenate([batch_fraud_idx, batch_legit_idx])
-        np.random.shuffle(batch_idx)
+            class_weight='balanced',
 
-        X_batch = X_train_scaled[batch_idx]
-        y_batch = self.y_train[batch_idx]
+            y=self.y_train
+        )
 
-        self.local_model.partial_fit(X_batch, y_batch, classes=classes)
+        self.local_model.partial_fit(
 
-        acc = self.local_model.score(X_train_scaled, self.y_train)
-        print(f" ✓ Training finished. Local Accuracy: {acc:.4f}")
+            X_train_scaled,
+
+            self.y_train,
+
+            classes=classes,
+
+            sample_weight=sample_weights
+        )
+
+        acc = self.local_model.score(
+
+            X_train_scaled,
+
+            self.y_train
+        )
+
+        print(
+            f" ✓ Training finished. "
+            f"Local Accuracy: {acc:.4f}"
+        )
 
     def send_local_weights(self, round_num):
         print(f"\n[Bank {self.bank_id}] Preparing local parameters for transmission...")
@@ -238,30 +374,119 @@ class BankClient:
         print(f" ✓ [Bank {self.bank_id}] Parameters sent to server")
 
     def evaluate_model(self, round_num):
-        print(f"\n[Bank {self.bank_id}] Evaluating on local validation set...")
-        X_val_scaled = self.scaler.transform(self.X_val)
 
-        y_proba = self.local_model.predict_proba(X_val_scaled)[:, 1]
+        print(
+            f"\n[Bank {self.bank_id}] "
+            f"Evaluating on local validation set..."
+        )
 
-        threshold = 0.40
-        y_pred = (y_proba >= threshold).astype(int)
+        X_val_scaled = self.scaler.transform(
+            self.X_val
+        )
+
+        y_proba = self.local_model.predict_proba(
+            X_val_scaled
+        )[:, 1]
+
+        from sklearn.metrics import precision_recall_curve
+
+        precision_curve, recall_curve, thresholds = (
+
+            precision_recall_curve(
+                self.y_val,
+                y_proba
+            )
+        )
+
+        precision_curve = precision_curve[:-1]
+        recall_curve = recall_curve[:-1]
+
+        valid_idxs = np.where(
+            recall_curve >= 0.80
+        )[0]
+
+        if len(valid_idxs) > 0:
+
+            best_idx = valid_idxs[
+                np.argmax(
+                    precision_curve[valid_idxs]
+                )
+            ]
+
+            threshold = thresholds[best_idx]
+
+        else:
+
+            threshold = 0.5
+
+        y_pred = (
+            y_proba >= threshold
+        ).astype(int)
 
         metrics = {
-            "accuracy": accuracy_score(self.y_val, y_pred),
-            "precision": precision_score(self.y_val, y_pred, zero_division=0),
-            "recall": recall_score(self.y_val, y_pred, zero_division=0),
-            "f1": f1_score(self.y_val, y_pred, zero_division=0),
-            "auc": roc_auc_score(self.y_val, y_proba)
+
+            "accuracy": accuracy_score(
+                self.y_val,
+                y_pred
+            ),
+
+            "precision": precision_score(
+                self.y_val,
+                y_pred,
+                zero_division=0
+            ),
+
+            "recall": recall_score(
+                self.y_val,
+                y_pred,
+                zero_division=0
+            ),
+
+            "f1": f1_score(
+                self.y_val,
+                y_pred,
+                zero_division=0
+            ),
+
+            "auc": roc_auc_score(
+                self.y_val,
+                y_proba
+            )
         }
 
-        print(f" Accuracy: {metrics['accuracy']:.4f}")
-        print(f" Recall: {metrics['recall']:.4f}")
-        print(f" AUC-ROC: {metrics['auc']:.4f}")
+        print(
+            f" Accuracy : "
+            f"{metrics['accuracy']:.4f}"
+        )
+
+        print(
+            f" Precision: "
+            f"{metrics['precision']:.4f}"
+        )
+
+        print(
+            f" Recall   : "
+            f"{metrics['recall']:.4f}"
+        )
+
+        print(
+            f" F1-score : "
+            f"{metrics['f1']:.4f}"
+        )
+
+        print(
+            f" ROC-AUC  : "
+            f"{metrics['auc']:.4f}"
+        )
 
         self.send_message({
+
             "type": "metrics",
+
             "bank_id": self.bank_id,
+
             "round": round_num,
+
             "metrics": metrics
         })
 
@@ -293,46 +518,41 @@ class BankClient:
 
             time.sleep(0.5)
 
-    def main(self):
-        if len(sys.argv) < 3:
-            print("Usage: python bank_client.py [bank_id] [train_path] [val_path] [label_column]")
-            print("Example: python bank_client.py 0 'dataset/federated_clients/Client_1/train.csv' 'dataset/federated_clients/Client_1/test.csv' fraud_bool")
-            return
-
-        bank_id = int(sys.argv[1])
-        train_path = sys.argv[2]
-        val_path = sys.argv[3]
-        label_col = sys.argv[4] if len(sys.argv) > 4 else 'fraud_bool'
-
-        client = BankClient(bank_id, train_path, val_path, label_col)
-
-        if client.load_data() and client.connect_to_server():
-            try:
-                client.run()
-            except KeyboardInterrupt:
-                print("\nStopped.")
-            finally:
-                if client.socket:
-                    client.socket.close()
+    
 
 
 if __name__ == "__main__":
+
     if len(sys.argv) < 3:
-        print("Usage: python bank_client.py [bank_id] [train_path] [val_path] [label_column]")
-        print("Example: python bank_client.py 0 'dataset/federated_clients/Client_1/train.csv' 'dataset/federated_clients/Client_1/test.csv' fraud_bool")
-    else:
-        bank_id = int(sys.argv[1])
-        train_path = sys.argv[2]
-        val_path = sys.argv[3]
-        label_col = sys.argv[4] if len(sys.argv) > 4 else 'fraud_bool'
 
-        client = BankClient(bank_id, train_path, val_path, label_col)
+        print(
+            "Usage:\n"
+            "python bank_client.py "
+            "[bank_id] [dataset_path]"
+        )
 
-        if client.load_data() and client.connect_to_server():
-            try:
-                client.run()
-            except KeyboardInterrupt:
-                print("\nStopped.")
-            finally:
-                if client.socket:
-                    client.socket.close()
+        sys.exit()
+
+    bank_id = int(sys.argv[1])
+
+    dataset_path = sys.argv[2]
+
+    client = BankClient(
+        bank_id,
+        dataset_path
+    )
+
+    if client.load_data() and client.connect_to_server():
+
+        try:
+
+            client.run()
+
+        except KeyboardInterrupt:
+
+            print("\nStopped.")
+
+        finally:
+
+            if client.socket:
+                client.socket.close()

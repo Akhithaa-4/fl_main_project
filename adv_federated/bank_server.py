@@ -95,6 +95,8 @@ class FederatedServer:
 
         self.best_recall = 0.0
 
+        self.best_auc = 0.0
+
         self.aggregation_method = aggregation_method
 
         self.clipping_norm = clipping_norm
@@ -397,22 +399,18 @@ class FederatedServer:
 
         try:
 
-            if timeout:
+            sock = self.client_sockets[client_id]
 
-                self.client_sockets[
-                    client_id
-                ].settimeout(timeout)
+            if timeout:
+                sock.settimeout(timeout)
+            else:
+                sock.settimeout(None)  # blocking
 
             data = b''
 
             while True:
 
-                chunk = (
-
-                    self.client_sockets[
-                        client_id
-                    ].recv(65536 * 4)
-                )
+                chunk = sock.recv(65536 * 4)
 
                 if not chunk:
                     return None
@@ -422,14 +420,25 @@ class FederatedServer:
                 if b'\n' in data:
                     break
 
+            # Always restore to blocking after receive
+            sock.settimeout(None)
+
+            line, _, _ = data.partition(b'\n')
+
             return json.loads(
 
-                data.decode(
+                line.decode(
                     'utf-8'
                 ).strip()
             )
 
         except Exception:
+
+            # Restore to blocking even on error
+            try:
+                self.client_sockets[client_id].settimeout(None)
+            except Exception:
+                pass
 
             return None
 
@@ -729,7 +738,7 @@ class FederatedServer:
 
                 bank_id,
 
-                timeout=300
+                timeout=900
             )
 
             if (
@@ -1056,9 +1065,18 @@ class FederatedServer:
         })
 
         # --------------------------------------------------
+        # Save best model by AUC with recall floor of 0.78.
+        # Recall is always ~0.80 from round 1 so saving by
+        # recall improvement is meaningless — the model that
+        # fluctuates from 0.8000 to 0.8001 is not meaningfully
+        # better. AUC measures true discrimination ability and
+        # keeps improving across rounds — save the best AUC
+        # model that still meets the recall requirement.
+        # --------------------------------------------------
 
-        if avg_rec > self.best_recall:
+        if avg_rec >= 0.78 and avg_auc > self.best_auc:
 
+            self.best_auc    = avg_auc
             self.best_recall = avg_rec
 
             with open(
@@ -1079,8 +1097,9 @@ class FederatedServer:
                 )
 
             print(
-                "★ Best SecureAgg "
-                "Model Saved"
+                f"★ Best SecureAgg Model Saved "
+                f"(AUC={avg_auc:.4f}, "
+                f"Recall={avg_rec:.4f})"
             )
 
         return True
@@ -1141,7 +1160,7 @@ if __name__ == "__main__":
 
         server.start_server()
 
-        server.run(rounds=20)
+        server.run(rounds=60)
 
     finally:
 
