@@ -2,20 +2,19 @@
     "model": "Centralized XGBoost",
     "test_samples": 250000,
     "fraud_rate": 0.01102,
-    "target_recall": 0.8,
-    "threshold": 0.5741739273071289,
+    "threshold": 0.6671026945114136,
     "metrics": {
-        "accuracy": 0.882236,
-        "precision": 0.07088184215604297,
-        "recall": 0.8,
-        "f1_score": 0.13022541286300926,
-        "roc_auc": 0.9249098407462946,
-        "pr_auc": 0.313368621047548
+        "accuracy": 0.962748,
+        "precision": 0.2025040827436037,
+        "recall": 0.8101633393829402,
+        "f1_score": 0.32401829135515714,
+        "roc_auc": 0.9577989553775528,
+        "pr_auc": 0.4454868872116865
     },
     "confusion_matrix": {
-        "tn": 218355,
-        "fp": 28890,
-        "fn": 551,
-        "tp": 2204
+        "tn": 238455,
+        "fp": 8790,
+        "fn": 523,
+        "tp": 2232
     }
 }

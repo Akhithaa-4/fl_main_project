@@ -1,0 +1,96 @@
+2026-05-19 22:25:33,293 - INFO - ================================================================================
+2026-05-19 22:25:33,297 - INFO - CENTRALIZED XGBOOST EVALUATION STARTED
+2026-05-19 22:25:33,297 - INFO - ================================================================================
+2026-05-19 22:25:33,299 - INFO - Loading global test set from: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\datasets\global_test.csv
+2026-05-19 22:25:51,976 - INFO - ================================================================================
+2026-05-19 22:25:51,976 - INFO - CENTRALIZED XGBOOST EVALUATION STARTED
+2026-05-19 22:25:51,979 - INFO - ================================================================================
+2026-05-19 22:25:51,979 - INFO - Loading global test set from: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\dataset\global_test.csv
+2026-05-19 22:25:53,635 - INFO - Global test set shape: (250000, 34)
+2026-05-19 22:25:53,643 - INFO - Fraud rate in test set: 0.011020
+2026-05-19 22:25:53,643 - INFO - Performing feature engineering...
+2026-05-19 22:25:53,949 - INFO - Testing features shape after alignment: (250000, 51)
+2026-05-19 22:25:53,949 - INFO - Loading model from: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\models\best_centralized_xgboost.pkl
+2026-05-19 22:25:54,301 - INFO - Model loaded successfully
+2026-05-19 22:25:54,301 - INFO - Generating probability predictions...
+2026-05-19 22:25:59,789 - INFO - Predictions generated successfully
+2026-05-19 22:25:59,791 - INFO - Selecting threshold for target recall >= 0.80
+2026-05-19 22:25:59,891 - INFO - Optimal threshold selected for ~80% recall: 0.6845
+2026-05-19 22:25:59,891 - INFO - Computing evaluation metrics...
+2026-05-19 22:26:00,385 - INFO - Accuracy : 0.9653
+2026-05-19 22:26:00,385 - INFO - Precision: 0.2134
+2026-05-19 22:26:00,385 - INFO - Recall   : 0.8000
+2026-05-19 22:26:00,385 - INFO - F1-score : 0.3370
+2026-05-19 22:26:00,385 - INFO - ROC-AUC  : 0.9578
+2026-05-19 22:26:00,385 - INFO - PR-AUC   : 0.4455
+2026-05-19 22:26:00,547 - INFO - 
+Classification Report:
+              precision    recall  f1-score   support
+
+  Legitimate       1.00      0.97      0.98    247245
+       Fraud       0.21      0.80      0.34      2755
+
+    accuracy                           0.97    250000
+   macro avg       0.61      0.88      0.66    250000
+weighted avg       0.99      0.97      0.98    250000
+
+2026-05-19 22:26:00,586 - INFO - Confusion Matrix:
+[[239122   8123]
+ [   551   2204]]
+2026-05-19 22:26:00,586 - INFO - TN: 239122 | FP: 8123 | FN: 551 | TP: 2204
+2026-05-19 22:26:00,588 - INFO - Saving confusion matrix plot...
+2026-05-19 22:26:02,033 - INFO - Confusion matrix saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\confusion_matrix.png
+2026-05-19 22:26:02,035 - INFO - Saving ROC and Precision-Recall curves...
+2026-05-19 22:26:04,061 - INFO - ROC/PR curves saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\roc_pr_curves.png
+2026-05-19 22:26:04,061 - INFO - Saving evaluation reports...
+2026-05-19 22:26:04,068 - INFO - JSON report saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\evaluation_report.json
+2026-05-19 22:26:04,068 - INFO - TXT report saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\evaluation_report.txt
+2026-05-19 22:26:04,068 - INFO - Evaluation completed successfully
+2026-05-19 22:26:04,068 - INFO - Results saved in: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test
+2026-05-19 22:26:04,068 - INFO - ================================================================================
+2026-05-19 22:27:46,948 - INFO - ================================================================================
+2026-05-19 22:27:46,948 - INFO - CENTRALIZED XGBOOST EVALUATION STARTED
+2026-05-19 22:27:46,948 - INFO - ================================================================================
+2026-05-19 22:27:46,948 - INFO - Loading global test set from: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\dataset\global_test.csv
+2026-05-19 22:27:48,661 - INFO - Global test set shape: (250000, 34)
+2026-05-19 22:27:48,670 - INFO - Fraud rate in test set: 0.011020
+2026-05-19 22:27:48,670 - INFO - Performing feature engineering...
+2026-05-19 22:27:49,055 - INFO - Testing features shape after alignment: (250000, 51)
+2026-05-19 22:27:49,055 - INFO - Loading model from: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\models\best_centralized_xgboost.pkl
+2026-05-19 22:27:49,419 - INFO - Model loaded successfully
+2026-05-19 22:27:49,419 - INFO - Generating probability predictions...
+2026-05-19 22:27:56,046 - INFO - Predictions generated successfully
+2026-05-19 22:27:56,046 - INFO - Selecting threshold for target recall >= 0.81
+2026-05-19 22:27:56,183 - INFO - Optimal threshold selected for ~80% recall: 0.6671
+2026-05-19 22:27:56,183 - INFO - Computing evaluation metrics...
+2026-05-19 22:27:56,780 - INFO - Accuracy : 0.9627
+2026-05-19 22:27:56,780 - INFO - Precision: 0.2025
+2026-05-19 22:27:56,780 - INFO - Recall   : 0.8102
+2026-05-19 22:27:56,780 - INFO - F1-score : 0.3240
+2026-05-19 22:27:56,780 - INFO - ROC-AUC  : 0.9578
+2026-05-19 22:27:56,780 - INFO - PR-AUC   : 0.4455
+2026-05-19 22:27:56,961 - INFO - 
+Classification Report:
+              precision    recall  f1-score   support
+
+  Legitimate       1.00      0.96      0.98    247245
+       Fraud       0.20      0.81      0.32      2755
+
+    accuracy                           0.96    250000
+   macro avg       0.60      0.89      0.65    250000
+weighted avg       0.99      0.96      0.97    250000
+
+2026-05-19 22:27:57,010 - INFO - Confusion Matrix:
+[[238455   8790]
+ [   523   2232]]
+2026-05-19 22:27:57,010 - INFO - TN: 238455 | FP: 8790 | FN: 523 | TP: 2232
+2026-05-19 22:27:57,010 - INFO - Saving confusion matrix plot...
+2026-05-19 22:27:58,637 - INFO - Confusion matrix saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\confusion_matrix.png
+2026-05-19 22:27:58,637 - INFO - Saving ROC and Precision-Recall curves...
+2026-05-19 22:28:00,768 - INFO - ROC/PR curves saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\roc_pr_curves.png
+2026-05-19 22:28:00,768 - INFO - Saving evaluation reports...
+2026-05-19 22:28:00,777 - INFO - JSON report saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\evaluation_report.json
+2026-05-19 22:28:00,777 - INFO - TXT report saved to: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test\evaluation_report.txt
+2026-05-19 22:28:00,779 - INFO - Evaluation completed successfully
+2026-05-19 22:28:00,779 - INFO - Results saved in: C:\Users\Akhitha P\OneDrive\Desktop\fl_main_project\baseline\logs\test
+2026-05-19 22:28:00,781 - INFO - ================================================================================
