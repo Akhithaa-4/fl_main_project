@@ -1065,7 +1065,7 @@ class FederatedServer:
         })
 
         # --------------------------------------------------
-        # Save best model by AUC with recall floor of 0.78.
+        # Save best model by AUC with recall floor of 0.80.
         # Recall is always ~0.80 from round 1 so saving by
         # recall improvement is meaningless — the model that
         # fluctuates from 0.8000 to 0.8001 is not meaningfully
@@ -1074,10 +1074,17 @@ class FederatedServer:
         # model that still meets the recall requirement.
         # --------------------------------------------------
 
-        if avg_rec >= 0.78 and avg_auc > self.best_auc:
+        # Track rounds since last improvement (for early stopping)
+        if not hasattr(self, 'rounds_since_improvement'):
+            self.rounds_since_improvement = 0
+
+        improved = avg_rec >= 0.80 and avg_auc > self.best_auc + 1e-4
+
+        if improved:
 
             self.best_auc    = avg_auc
             self.best_recall = avg_rec
+            self.rounds_since_improvement = 0
 
             with open(
 
@@ -1101,18 +1108,49 @@ class FederatedServer:
                 f"(AUC={avg_auc:.4f}, "
                 f"Recall={avg_rec:.4f})"
             )
-
+        else:
+            self.rounds_since_improvement += 1
+            print(
+                f"  No AUC improvement "
+                f"({self.rounds_since_improvement} rounds since best "
+                f"= {self.best_auc:.4f})"
+            )
         return True
 
     # ======================================================
     # RUN
     # ======================================================
 
-    def run(self, rounds=20):
+    def run(self, rounds=80, patience=10):
+        """
+        rounds   : maximum number of rounds to run
+        patience : stop early if AUC doesn't improve for this many rounds
+        """
 
-        for _ in range(rounds):
+        for r in range(rounds):
 
             if not self.run_round():
+                break
+
+            # Early stopping: if no AUC improvement for `patience`
+            # rounds, stop training. Saves time once the model plateaus.
+            if (
+                hasattr(self, 'rounds_since_improvement')
+                and self.rounds_since_improvement >= patience
+            ):
+                print(
+                    "\n" + "=" * 60
+                )
+                print(
+                    f"EARLY STOPPING: No AUC improvement for "
+                    f"{patience} rounds."
+                )
+                print(
+                    f"Best AUC achieved: {self.best_auc:.4f}"
+                )
+                print(
+                    "=" * 60
+                )
                 break
 
         with open(
@@ -1160,7 +1198,7 @@ if __name__ == "__main__":
 
         server.start_server()
 
-        server.run(rounds=60)
+        server.run(rounds=80, patience=10)
 
     finally:
 

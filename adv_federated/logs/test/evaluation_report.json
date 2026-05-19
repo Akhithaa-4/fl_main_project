@@ -1,20 +1,20 @@
 {
-    "model": "Advanced Federated Learning (Secure Aggregation)",
-    "test_samples": 200000,
-    "fraud_rate": 0.01295,
-    "threshold": 0.44265013345758114,
+    "model": "FedAvg (Best Model)",
+    "test_samples": 250000,
+    "fraud_rate": 0.01102,
+    "threshold": 0.34734848779342586,
     "metrics": {
-        "accuracy": 0.78198,
-        "precision": 0.043273942093541205,
-        "recall": 0.7501930501930502,
-        "f1_score": 0.08182775321120236,
-        "roc_auc": 0.8486594096249129,
-        "pr_auc": 0.11705293266923049
+        "accuracy": 0.837588,
+        "precision": 0.052158273381294966,
+        "recall": 0.8,
+        "f1_score": 0.09793161671591388,
+        "roc_auc": 0.8966436041694904,
+        "pr_auc": 0.14426099131962664
     },
     "confusion_matrix": {
-        "tn": 154453,
-        "fp": 42957,
-        "fn": 647,
-        "tp": 1943
+        "tn": 207193,
+        "fp": 40052,
+        "fn": 551,
+        "tp": 2204
     }
 }

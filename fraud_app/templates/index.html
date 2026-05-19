@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>XGB-FL Fraud Detection</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',sans-serif;background:#0f1117;color:#e2e8f0;min-height:100vh}
+  .header{background:#1a1d2e;border-bottom:1px solid #2d3154;padding:16px 32px;display:flex;align-items:center;gap:14px}
+  .header-icon{width:36px;height:36px;background:#6c63ff22;border:1px solid #6c63ff55;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px}
+  .header h1{font-size:18px;font-weight:600;color:#fff}
+  .header p{font-size:12px;color:#64748b;margin-top:2px}
+  .badge{font-size:11px;padding:3px 10px;border-radius:20px;background:#6c63ff22;color:#a78bfa;border:1px solid #6c63ff44;margin-left:auto}
+
+  .main{display:grid;grid-template-columns:420px 1fr;gap:0;height:calc(100vh - 65px)}
+
+  /* LEFT PANEL */
+  .left-panel{background:#13151f;border-right:1px solid #1e2035;overflow-y:auto;padding:20px}
+
+  .section-title{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#475569;margin-bottom:10px}
+
+  /* Model selector */
+  .model-selector{display:flex;flex-direction:column;gap:8px;margin-bottom:20px}
+  .model-chip{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:8px;border:1px solid #1e2035;background:#1a1d2e;cursor:pointer;transition:all 0.15s}
+  .model-chip:hover{border-color:#3d4270}
+  .model-chip.active{border-color:#6c63ff;background:#6c63ff15}
+  .model-chip input[type=checkbox]{accent-color:#6c63ff;width:15px;height:15px}
+  .model-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .model-chip-info{flex:1}
+  .model-chip-name{font-size:13px;font-weight:500;color:#e2e8f0}
+  .model-chip-sub{font-size:11px;color:#475569;margin-top:1px}
+
+  /* Sample cases */
+  .sample-grid{display:flex;flex-direction:column;gap:6px;margin-bottom:20px}
+  .sample-card{padding:10px 12px;border-radius:8px;border:1px solid #1e2035;background:#1a1d2e;cursor:pointer;transition:all 0.15s}
+  .sample-card:hover{border-color:#3d4270;background:#1e2238}
+  .sample-card-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .sample-card-title{font-size:12px;font-weight:500;color:#e2e8f0}
+  .sample-label{font-size:10px;padding:2px 8px;border-radius:10px;font-weight:600}
+  .label-fraud{background:#ef444422;color:#f87171;border:1px solid #ef444444}
+  .label-legit{background:#22c55e22;color:#4ade80;border:1px solid #22c55e44}
+  .sample-card-stats{font-size:11px;color:#475569}
+
+  /* Form */
+  .form-section{margin-bottom:16px}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .field label{font-size:11px;color:#64748b}
+  .field input,.field select{
+    background:#0f1117;border:1px solid #1e2035;color:#e2e8f0;
+    border-radius:6px;padding:7px 10px;font-size:13px;width:100%;
+    transition:border 0.15s;outline:none
+  }
+  .field input:focus,.field select:focus{border-color:#6c63ff}
+  .field select option{background:#1a1d2e}
+
+  .btn-predict{
+    width:100%;padding:12px;background:#6c63ff;color:#fff;
+    border:none;border-radius:8px;font-size:14px;font-weight:600;
+    cursor:pointer;transition:all 0.15s;margin-top:8px
+  }
+  .btn-predict:hover{background:#7c73ff;transform:translateY(-1px)}
+  .btn-predict:active{transform:translateY(0)}
+  .btn-predict:disabled{background:#2d3154;color:#475569;cursor:not-allowed;transform:none}
+
+  /* RIGHT PANEL */
+  .right-panel{background:#0f1117;overflow-y:auto;padding:24px}
+
+  .results-header{display:flex;align-items:center;gap:10px;margin-bottom:20px}
+  .results-header h2{font-size:16px;font-weight:600;color:#fff}
+
+  .results-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-bottom:24px}
+
+  .result-card{border-radius:12px;border:1px solid #1e2035;background:#13151f;padding:20px;transition:all 0.2s}
+  .result-card.fraud-card{border-color:#ef444455;background:#ef444408}
+  .result-card.legit-card{border-color:#22c55e55;background:#22c55e08}
+  .result-card.loading-card{opacity:0.6}
+
+  .result-card-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .result-model-name{font-size:13px;font-weight:600;color:#e2e8f0}
+  .result-badge{font-size:11px;padding:3px 10px;border-radius:20px;font-weight:600}
+  .badge-fraud{background:#ef444422;color:#f87171;border:1px solid #ef444444}
+  .badge-legit{background:#22c55e22;color:#4ade80;border:1px solid #22c55e44}
+  .badge-loading{background:#47474722;color:#94a3b8;border:1px solid #47474744}
+
+  .prob-display{margin:12px 0 6px}
+  .prob-number{font-size:32px;font-weight:700;line-height:1}
+  .prob-label{font-size:12px;color:#475569;margin-top:2px}
+  .prob-bar-bg{height:6px;background:#1e2035;border-radius:3px;margin:10px 0;overflow:hidden}
+  .prob-bar-fill{height:100%;border-radius:3px;transition:width 0.5s ease}
+  .threshold-line{font-size:11px;color:#475569;display:flex;justify-content:space-between}
+
+  .risk-signals{margin-top:12px;border-top:1px solid #1e2035;padding-top:12px}
+  .risk-title{font-size:11px;color:#475569;margin-bottom:6px}
+  .risk-tags{display:flex;flex-wrap:wrap;gap:4px}
+  .risk-tag{font-size:10px;padding:2px 8px;border-radius:10px;background:#f59e0b22;color:#fbbf24;border:1px solid #f59e0b44}
+
+  /* Comparison bar */
+  .comparison-section{margin-top:8px}
+  .comparison-title{font-size:13px;font-weight:600;color:#e2e8f0;margin-bottom:12px}
+  .comparison-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+  .comparison-model{font-size:12px;color:#94a3b8;width:130px;flex-shrink:0}
+  .comparison-bar-bg{flex:1;height:8px;background:#1e2035;border-radius:4px;overflow:hidden}
+  .comparison-bar-fill{height:100%;border-radius:4px;transition:width 0.5s ease}
+  .comparison-pct{font-size:12px;font-weight:600;width:45px;text-align:right}
+  .comparison-verdict{font-size:10px;padding:1px 6px;border-radius:8px;margin-left:4px}
+
+  /* Empty state */
+  .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:60%;gap:12px;color:#475569}
+  .empty-icon{font-size:48px;opacity:0.3}
+  .empty-title{font-size:15px;font-weight:500}
+  .empty-sub{font-size:13px;text-align:center;max-width:300px;line-height:1.6}
+
+  .divider{border:none;border-top:1px solid #1e2035;margin:16px 0}
+
+  .agreement-box{padding:12px 16px;border-radius:8px;border:1px solid #1e2035;background:#13151f;margin-top:16px}
+  .agreement-title{font-size:12px;font-weight:600;margin-bottom:6px}
+  .agreement-text{font-size:12px;color:#64748b;line-height:1.6}
+  .agree{color:#4ade80} .disagree{color:#f87171}
+
+  ::-webkit-scrollbar{width:4px}
+  ::-webkit-scrollbar-track{background:#0f1117}
+  ::-webkit-scrollbar-thumb{background:#2d3154;border-radius:2px}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-icon">🛡</div>
+  <div>
+    <h1>XGB-FL Fraud Detection</h1>
+    <p>Real-time transaction scoring across three models</p>
+  </div>
+  <span class="badge" id="status-badge">Checking models...</span>
+</div>
+
+<div class="main">
+
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+
+    <!-- Model selector -->
+    <p class="section-title">Select models to compare</p>
+    <div class="model-selector">
+      <label class="model-chip active" id="chip-xgboost">
+        <input type="checkbox" value="xgboost" checked onchange="updateChip(this)">
+        <div class="model-dot" style="background:#60a5fa"></div>
+        <div class="model-chip-info">
+          <div class="model-chip-name">Centralized XGBoost</div>
+          <div class="model-chip-sub">Full data · No privacy · Upper bound</div>
+        </div>
+      </label>
+      <label class="model-chip active" id="chip-fedavg">
+        <input type="checkbox" value="fedavg" checked onchange="updateChip(this)">
+        <div class="model-dot" style="background:#34d399"></div>
+        <div class="model-chip-info">
+          <div class="model-chip-name">Federated MLP (FedAvg)</div>
+          <div class="model-chip-sub">5 banks · No raw sharing · No masking</div>
+        </div>
+      </label>
+      <label class="model-chip active" id="chip-secureagg">
+        <input type="checkbox" value="secureagg" checked onchange="updateChip(this)">
+        <div class="model-dot" style="background:#c084fc"></div>
+        <div class="model-chip-info">
+          <div class="model-chip-name">Federated MLP (SecureAgg)</div>
+          <div class="model-chip-sub">5 banks · DH masking · Full privacy</div>
+        </div>
+      </label>
+    </div>
+
+    <hr class="divider">
+
+    <!-- Sample cases -->
+    <p class="section-title">Sample transactions from test set</p>
+    <div class="sample-grid" id="sample-grid">
+      <div style="font-size:12px;color:#475569;text-align:center;padding:20px">Loading samples...</div>
+    </div>
+
+    <hr class="divider">
+
+    <!-- Manual form -->
+    <p class="section-title">Or enter transaction manually</p>
+
+    <div class="form-section">
+      <p style="font-size:11px;color:#475569;margin-bottom:8px;font-weight:500">Applicant profile</p>
+      <div class="form-grid">
+        <div class="field"><label>Income (0–1)</label><input type="number" id="income" min="0" max="1" step="0.01" value="0.5"></div>
+        <div class="field"><label>Customer age</label><input type="number" id="customer_age" min="18" max="90" value="35"></div>
+        <div class="field"><label>Credit risk score</label><input type="number" id="credit_risk_score" min="-200" max="400" value="150"></div>
+        <div class="field"><label>Proposed credit limit</label><input type="number" id="proposed_credit_limit" value="1500"></div>
+        <div class="field"><label>Name–email similarity</label><input type="number" id="name_email_similarity" min="0" max="1" step="0.01" value="0.7"></div>
+        <div class="field"><label>Bank months count</label><input type="number" id="bank_months_count" value="24"></div>
+        <div class="field"><label>Prev address months</label><input type="number" id="prev_address_months_count" value="12"></div>
+        <div class="field"><label>Current addr months</label><input type="number" id="current_address_months_count" value="24"></div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <p style="font-size:11px;color:#475569;margin-bottom:8px;font-weight:500">Request context</p>
+      <div class="form-grid">
+        <div class="field"><label>Days since request</label><input type="number" id="days_since_request" min="0" step="0.01" value="0.5"></div>
+        <div class="field"><label>Session length (min)</label><input type="number" id="session_length_in_minutes" step="0.01" value="3"></div>
+        <div class="field"><label>Velocity 6h</label><input type="number" id="velocity_6h" value="2000"></div>
+        <div class="field"><label>Velocity 24h</label><input type="number" id="velocity_24h" value="3000"></div>
+        <div class="field"><label>Velocity 4w</label><input type="number" id="velocity_4w" value="8000"></div>
+        <div class="field"><label>Zip count (4w)</label><input type="number" id="zip_count_4w" value="800"></div>
+        <div class="field"><label>Bank branch count 8w</label><input type="number" id="bank_branch_count_8w" value="5"></div>
+        <div class="field"><label>DOB distinct emails 4w</label><input type="number" id="date_of_birth_distinct_emails_4w" value="1"></div>
+        <div class="field"><label>Device distinct emails 8w</label><input type="number" id="device_distinct_emails_8w" value="1"></div>
+        <div class="field"><label>Intended balcon amt</label><input type="number" id="intended_balcon_amount" value="0"></div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <p style="font-size:11px;color:#475569;margin-bottom:8px;font-weight:500">Flags</p>
+      <div class="form-grid">
+        <div class="field"><label>Email is free</label><select id="email_is_free"><option value="0">No</option><option value="1">Yes</option></select></div>
+        <div class="field"><label>Phone home valid</label><select id="phone_home_valid"><option value="1">Yes</option><option value="0">No</option></select></div>
+        <div class="field"><label>Phone mobile valid</label><select id="phone_mobile_valid"><option value="1">Yes</option><option value="0">No</option></select></div>
+        <div class="field"><label>Has other cards</label><select id="has_other_cards"><option value="0">No</option><option value="1">Yes</option></select></div>
+        <div class="field"><label>Foreign request</label><select id="foreign_request"><option value="0">No</option><option value="1">Yes</option></select></div>
+        <div class="field"><label>Keep-alive session</label><select id="keep_alive_session"><option value="1">Yes</option><option value="0">No</option></select></div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <p style="font-size:11px;color:#475569;margin-bottom:8px;font-weight:500">Categorical fields</p>
+      <div class="form-grid">
+        <div class="field"><label>Payment type</label>
+          <select id="payment_type"><option>AA</option><option>AB</option><option selected>AC</option><option>AD</option><option>AE</option></select></div>
+        <div class="field"><label>Employment status</label>
+          <select id="employment_status"><option>CA</option><option selected>CB</option><option>CC</option><option>CD</option><option>CE</option><option>CF</option></select></div>
+        <div class="field"><label>Housing status</label>
+          <select id="housing_status"><option>BA</option><option selected>BB</option><option>BC</option><option>BD</option><option>BE</option><option>BF</option><option>BG</option></select></div>
+        <div class="field"><label>Source</label>
+          <select id="source"><option value="INTERNET">Internet</option><option value="TELEAPP">Teleapp</option></select></div>
+        <div class="field"><label>Device OS</label>
+          <select id="device_os"><option value="windows" selected>Windows</option><option value="linux">Linux</option><option value="macintosh">Macintosh</option><option value="other">Other</option></select></div>
+      </div>
+    </div>
+
+    <button class="btn-predict" id="predict-btn" onclick="runPrediction()">
+      🔍 Analyse transaction
+    </button>
+
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel" id="right-panel">
+    <div class="empty-state">
+      <div class="empty-icon">🛡</div>
+      <div class="empty-title">No transaction analysed yet</div>
+      <div class="empty-sub">Select a sample case from the left, or fill in the form manually, then click Analyse transaction.</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────
+const MODEL_COLORS = {
+  xgboost:  {color:'#60a5fa', name:'Centralized XGBoost'},
+  fedavg:   {color:'#34d399', name:'FedAvg MLP'},
+  secureagg:{color:'#c084fc', name:'SecureAgg MLP'},
+};
+
+let lastResults = null;
+
+// ── Model status ─────────────────────────────────────────────
+async function checkStatus(){
+  try{
+    const r = await fetch('/model_status');
+    const d = await r.json();
+    const loaded = Object.values(d).filter(v=>v==='loaded').length;
+    const badge = document.getElementById('status-badge');
+    badge.textContent = `${loaded}/3 models loaded`;
+    badge.style.background = loaded===3?'#22c55e22':'#f59e0b22';
+    badge.style.color       = loaded===3?'#4ade80':'#fbbf24';
+    badge.style.borderColor = loaded===3?'#22c55e44':'#f59e0b44';
+  }catch(e){
+    document.getElementById('status-badge').textContent='Server offline';
+  }
+}
+
+// ── Sample cases ─────────────────────────────────────────────
+async function loadSamples(){
+  try{
+    const r = await fetch('/sample_cases');
+    const d = await r.json();
+    if(d.error){ renderSampleError(d.error); return; }
+    renderSamples(d.cases);
+  }catch(e){
+    renderSampleError('Could not load — run Flask server first');
+  }
+}
+
+function renderSamples(cases){
+  const grid = document.getElementById('sample-grid');
+  grid.innerHTML = '';
+  cases.forEach((c,i)=>{
+    const isF = c.actual_label===1;
+    const div = document.createElement('div');
+    div.className = 'sample-card';
+    div.innerHTML = `
+      <div class="sample-card-top">
+        <span class="sample-card-title">Transaction #${i+1}</span>
+        <span class="sample-label ${isF?'label-fraud':'label-legit'}">${isF?'FRAUD':'LEGIT'}</span>
+      </div>
+      <div class="sample-card-stats">
+        Income ${(c.income||0).toFixed(2)} &nbsp;·&nbsp;
+        Age ${c.customer_age||'—'} &nbsp;·&nbsp;
+        Credit ${c.credit_risk_score||'—'} &nbsp;·&nbsp;
+        ${isF?'🚨 Actual fraud':'✅ Actual legitimate'}
+      </div>`;
+    div.onclick = ()=>fillForm(c);
+    grid.appendChild(div);
+  });
+}
+
+function renderSampleError(msg){
+  document.getElementById('sample-grid').innerHTML =
+    `<div style="font-size:12px;color:#ef4444;padding:12px;border:1px solid #ef444433;border-radius:8px;background:#ef444410">${msg}</div>`;
+}
+
+// ── Fill form from sample ────────────────────────────────────
+function fillForm(data){
+  const numericFields = [
+    'income','name_email_similarity','prev_address_months_count',
+    'current_address_months_count','customer_age','days_since_request',
+    'intended_balcon_amount','zip_count_4w','velocity_6h','velocity_24h',
+    'velocity_4w','bank_branch_count_8w','date_of_birth_distinct_emails_4w',
+    'credit_risk_score','email_is_free','phone_home_valid','phone_mobile_valid',
+    'bank_months_count','has_other_cards','proposed_credit_limit',
+    'foreign_request','session_length_in_minutes','keep_alive_session',
+    'device_distinct_emails_8w'
+  ];
+  numericFields.forEach(f=>{
+    const el = document.getElementById(f);
+    if(el && data[f]!==undefined) el.value = data[f];
+  });
+
+  // Categorical
+  const setSelect = (id, val) => {
+    const el = document.getElementById(id);
+    if(el && val!==undefined){
+      for(let o of el.options){ if(o.value==val){ el.value=val; break; } }
+    }
+  };
+
+  // Detect payment type from one-hot
+  ['AA','AB','AC','AD','AE'].forEach(pt=>{
+    if(data[`payment_type_${pt}`]==1) setSelect('payment_type', pt);
+  });
+  ['CA','CB','CC','CD','CE','CF'].forEach(es=>{
+    if(data[`employment_status_${es}`]==1) setSelect('employment_status', es);
+  });
+  ['BA','BB','BC','BD','BE','BF','BG'].forEach(hs=>{
+    if(data[`housing_status_${hs}`]==1) setSelect('housing_status', hs);
+  });
+  if(data['source_INTERNET']==1) setSelect('source','INTERNET');
+  if(data['source_TELEAPP']==1)  setSelect('source','TELEAPP');
+  ['linux','macintosh','other','windows'].forEach(dos=>{
+    if(data[`device_os_${dos}`]==1) setSelect('device_os', dos);
+  });
+
+  window.currentActualLabel = data.actual_label;
+  document.getElementById('predict-btn').textContent='🔍 Analyse this transaction';
+  document.getElementById('predict-btn').click();
+}
+
+// ── Collect form data ────────────────────────────────────────
+function collectFormData(){
+  const g = id => parseFloat(document.getElementById(id)?.value)||0;
+  const s = id => document.getElementById(id)?.value||'';
+  return {
+    income: g('income'),
+    name_email_similarity: g('name_email_similarity'),
+    prev_address_months_count: g('prev_address_months_count'),
+    current_address_months_count: g('current_address_months_count'),
+    customer_age: g('customer_age'),
+    days_since_request: g('days_since_request'),
+    intended_balcon_amount: g('intended_balcon_amount'),
+    zip_count_4w: g('zip_count_4w'),
+    velocity_6h: g('velocity_6h'),
+    velocity_24h: g('velocity_24h'),
+    velocity_4w: g('velocity_4w'),
+    bank_branch_count_8w: g('bank_branch_count_8w'),
+    date_of_birth_distinct_emails_4w: g('date_of_birth_distinct_emails_4w'),
+    credit_risk_score: g('credit_risk_score'),
+    email_is_free: g('email_is_free'),
+    phone_home_valid: g('phone_home_valid'),
+    phone_mobile_valid: g('phone_mobile_valid'),
+    bank_months_count: g('bank_months_count'),
+    has_other_cards: g('has_other_cards'),
+    proposed_credit_limit: g('proposed_credit_limit'),
+    foreign_request: g('foreign_request'),
+    session_length_in_minutes: g('session_length_in_minutes'),
+    keep_alive_session: g('keep_alive_session'),
+    device_distinct_emails_8w: g('device_distinct_emails_8w'),
+    payment_type: s('payment_type'),
+    employment_status: s('employment_status'),
+    housing_status: s('housing_status'),
+    source: s('source'),
+    device_os: s('device_os'),
+  };
+}
+
+// ── Get selected models ──────────────────────────────────────
+function getSelectedModels(){
+  return [...document.querySelectorAll('.model-chip input:checked')].map(cb=>cb.value);
+}
+
+function updateChip(cb){
+  const chip = document.getElementById(`chip-${cb.value}`);
+  chip.classList.toggle('active', cb.checked);
+}
+
+// ── Risk signals ─────────────────────────────────────────────
+function getRiskSignals(data){
+  const risks=[];
+  if(data.foreign_request==1)   risks.push('Foreign request');
+  if(data.email_is_free==1)     risks.push('Free email provider');
+  if(data.phone_home_valid==0)  risks.push('Home phone invalid');
+  if(data.phone_mobile_valid==0)risks.push('Mobile phone invalid');
+  if(data.velocity_6h>8000)     risks.push('High 6h velocity');
+  if(data.velocity_24h>15000)   risks.push('High 24h velocity');
+  if(data.credit_risk_score<0)  risks.push('Negative credit score');
+  if(data.days_since_request>15)risks.push('Delayed application');
+  if(data.device_distinct_emails_8w>2) risks.push('Multiple device emails');
+  if(data.date_of_birth_distinct_emails_4w>1) risks.push('DOB multi-email');
+  if(data.name_email_similarity<0.2) risks.push('Low name-email match');
+  return risks;
+}
+
+// ── Run prediction ───────────────────────────────────────────
+async function runPrediction(){
+  const selectedModels = getSelectedModels();
+  if(!selectedModels.length){ alert('Select at least one model.'); return; }
+
+  const btn = document.getElementById('predict-btn');
+  btn.disabled=true; btn.textContent='Analysing...';
+
+  const data = collectFormData();
+  data.models = selectedModels;
+
+  const panel = document.getElementById('right-panel');
+  panel.innerHTML = '<div style="padding:40px;text-align:center;color:#475569;font-size:14px">Running predictions...</div>';
+
+  try{
+    const resp = await fetch('/predict',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(data)
+    });
+    const result = await resp.json();
+    lastResults = result.results;
+    renderResults(result.results, data);
+  }catch(e){
+    panel.innerHTML=`<div style="padding:40px;color:#ef4444;font-size:14px">Error: ${e.message}<br><br><span style="color:#475569;font-size:12px">Make sure the Flask server is running on port 5001.</span></div>`;
+  }finally{
+    btn.disabled=false;
+    btn.textContent='🔍 Analyse transaction';
+  }
+}
+
+// ── Render results ───────────────────────────────────────────
+function renderResults(results, formData){
+  const panel = document.getElementById('right-panel');
+  const risks = getRiskSignals(formData);
+  const actualLabel = window.currentActualLabel;
+
+  // Header
+  let html = `<div class="results-header">
+    <h2>Prediction results</h2>
+    ${actualLabel!==undefined?`<span style="font-size:12px;padding:3px 10px;border-radius:20px;${actualLabel===1?'background:#ef444422;color:#f87171;border:1px solid #ef444444':'background:#22c55e22;color:#4ade80;border:1px solid #22c55e44'}">
+      Actual: ${actualLabel===1?'FRAUD':'LEGITIMATE'}
+    </span>`:''}
+  </div>`;
+
+  // Result cards
+  html += '<div class="results-grid">';
+  for(const [modelKey, res] of Object.entries(results)){
+    const mc = MODEL_COLORS[modelKey];
+    const isFraud = res.verdict==='FRAUD';
+    const prob = res.probability;
+    const barColor = isFraud?'#ef4444':'#22c55e';
+    const cardClass = res.error?'':'(isFraud?"fraud-card":"legit-card")';
+
+    html += `<div class="result-card ${res.error?'':''}${isFraud?'fraud-card':'legit-card'}">
+      <div class="result-card-header">
+        <span class="result-model-name" style="color:${mc.color}">${mc.name}</span>
+        ${res.error
+          ? `<span class="result-badge badge-loading">Error</span>`
+          : `<span class="result-badge ${isFraud?'badge-fraud':'badge-legit'}">${res.verdict}</span>`
+        }
+      </div>`;
+
+    if(res.error){
+      html+=`<div style="font-size:12px;color:#ef4444">${res.error}</div>`;
+    } else {
+      html+=`
+      <div class="prob-display">
+        <div class="prob-number" style="color:${barColor}">${prob.toFixed(1)}%</div>
+        <div class="prob-label">fraud probability</div>
+      </div>
+      <div class="prob-bar-bg">
+        <div class="prob-bar-fill" style="width:${prob}%;background:${barColor}"></div>
+      </div>
+      <div class="threshold-line">
+        <span>0%</span>
+        <span>threshold: ${res.threshold}%</span>
+        <span>100%</span>
+      </div>`;
+    }
+
+    if(risks.length && !res.error){
+      html+=`<div class="risk-signals">
+        <div class="risk-title">Risk signals (${risks.length})</div>
+        <div class="risk-tags">${risks.map(r=>`<span class="risk-tag">${r}</span>`).join('')}</div>
+      </div>`;
+    }
+
+    html+='</div>';
+  }
+  html+='</div>';
+
+  // Comparison bar chart
+  const validResults = Object.entries(results).filter(([,r])=>!r.error && r.probability!==null);
+  if(validResults.length>1){
+    html+=`<div style="background:#13151f;border:1px solid #1e2035;border-radius:12px;padding:20px;margin-bottom:16px">
+      <div class="comparison-title">Model agreement comparison</div>`;
+
+    validResults.forEach(([key, res])=>{
+      const mc = MODEL_COLORS[key];
+      const isFraud = res.verdict==='FRAUD';
+      const barColor = isFraud?'#ef4444':'#22c55e';
+      html+=`<div class="comparison-row">
+        <div class="comparison-model" style="color:${mc.color}">${mc.name}</div>
+        <div class="comparison-bar-bg">
+          <div class="comparison-bar-fill" style="width:${res.probability}%;background:${barColor}"></div>
+        </div>
+        <div class="comparison-pct" style="color:${barColor}">${res.probability.toFixed(1)}%</div>
+        <span class="comparison-verdict ${isFraud?'badge-fraud':'badge-legit'} result-badge">${res.verdict}</span>
+      </div>`;
+    });
+
+    // Agreement analysis
+    const verdicts = validResults.map(([,r])=>r.verdict);
+    const allSame  = verdicts.every(v=>v===verdicts[0]);
+    const fraudCount = verdicts.filter(v=>v==='FRAUD').length;
+
+    html+=`<div class="agreement-box" style="margin-top:12px">
+      <div class="agreement-title">${allSame?'✅ All models agree':'⚠️ Models disagree'}</div>
+      <div class="agreement-text">
+        ${allSame
+          ? `All ${verdicts.length} selected models predict <strong class="${verdicts[0]==='FRAUD'?'disagree':'agree'}">${verdicts[0]}</strong> for this transaction. High confidence result.`
+          : `${fraudCount} of ${verdicts.length} models flag this as <strong class="disagree">FRAUD</strong>. Disagreement may indicate a borderline case near the decision boundary. Recommend manual review.`
+        }
+        ${actualLabel!==undefined
+          ? `<br><br>Actual label: <strong class="${actualLabel===1?'disagree':'agree'}">${actualLabel===1?'FRAUD':'LEGITIMATE'}</strong>`
+          : ''
+        }
+      </div>
+    </div></div>`;
+  }
+
+  // Privacy note
+  html+=`<div style="background:#6c63ff11;border:1px solid #6c63ff33;border-radius:8px;padding:14px 16px">
+    <div style="font-size:12px;font-weight:600;color:#a78bfa;margin-bottom:4px">🔒 Privacy comparison</div>
+    <div style="font-size:12px;color:#64748b;line-height:1.7">
+      <strong style="color:#60a5fa">XGBoost</strong> requires all raw transaction data at a central server —
+      violates banking data regulations.<br>
+      <strong style="color:#34d399">FedAvg</strong> keeps raw data local but model updates are visible to the server.<br>
+      <strong style="color:#c084fc">SecureAgg</strong> masks individual updates via Diffie-Hellman —
+      server sees only the aggregate. Full privacy guaranteed.
+    </div>
+  </div>`;
+
+  panel.innerHTML = html;
+  window.currentActualLabel = undefined;
+}
+
+// ── Init ─────────────────────────────────────────────────────
+checkStatus();
+loadSamples();
+</script>
+</body>
+</html>

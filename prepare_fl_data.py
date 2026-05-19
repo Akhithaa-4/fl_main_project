@@ -24,11 +24,19 @@ GLOBAL_TEST_PATH = "dataset/global_test.csv"
 
 RANDOM_STATE = 42
 
-# SAMPLE ONLY 20% OF EACH HUGE VARIANT
-SAMPLE_FRAC = 0.20
+# ----------------------------------------------------------
+# HOW MUCH OF EACH VARIANT GOES TO THE GLOBAL TEST SET
+# (kept at original ~1.1% fraud rate — realistic distribution)
+# ----------------------------------------------------------
 
-# SPLIT INSIDE SAMPLED DATA
-TEST_SIZE = 0.20
+TEST_HOLDOUT_FRAC = 0.05   # 5% of each variant → ~50,000 rows per variant for test
+
+# ----------------------------------------------------------
+# TRAINING DATA REBALANCING
+# Keep ALL fraud cases, downsample legitimate to NEG_POS_RATIO : 1
+# ----------------------------------------------------------
+
+NEG_POS_RATIO = 10   # 10 legitimate : 1 fraud → ~9% fraud rate in training
 
 # ==========================================================
 # CREATE OUTPUT DIRECTORY
@@ -74,62 +82,18 @@ for i, file in enumerate(VARIANT_FILES):
     )
 
     # ------------------------------------------------------
-    # STRATIFIED SAMPLING
+    # STEP 1: HOLD OUT A REALISTIC TEST SET FIRST
+    # This keeps the natural 1.1% fraud rate for honest evaluation
     # ------------------------------------------------------
 
-    sampled_df = df.groupby(
-        "fraud_bool",
-        group_keys=False
-    ).apply(
-        lambda x: x.sample(
-            frac=SAMPLE_FRAC,
-            random_state=RANDOM_STATE
-        )
-    )
-
-    sampled_df = sampled_df.sample(
-        frac=1,
-        random_state=RANDOM_STATE
-    ).reset_index(drop=True)
-
-    print("\n[2] SAMPLED DATASET")
-
-    print(
-        f"Shape       : {sampled_df.shape}"
-    )
-
-    print(
-        f"Fraud Rate  : "
-        f"{sampled_df['fraud_bool'].mean():.6f}"
-    )
-
-    # ------------------------------------------------------
-    # TRAIN / TEST SPLIT
-    # ------------------------------------------------------
-
-    train_df, test_df = train_test_split(
-
-        sampled_df,
-
-        test_size=TEST_SIZE,
-
-        stratify=sampled_df["fraud_bool"],
-
+    pool_df, test_df = train_test_split(
+        df,
+        test_size=TEST_HOLDOUT_FRAC,
+        stratify=df["fraud_bool"],
         random_state=RANDOM_STATE
     )
 
-    print("\n[3] CLIENT TRAIN SPLIT")
-
-    print(
-        f"Shape       : {train_df.shape}"
-    )
-
-    print(
-        f"Fraud Rate  : "
-        f"{train_df['fraud_bool'].mean():.6f}"
-    )
-
-    print("\n[4] GLOBAL TEST CONTRIBUTION")
+    print("\n[2] GLOBAL TEST CONTRIBUTION (REALISTIC FRAUD RATE)")
 
     print(
         f"Shape       : {test_df.shape}"
@@ -138,6 +102,52 @@ for i, file in enumerate(VARIANT_FILES):
     print(
         f"Fraud Rate  : "
         f"{test_df['fraud_bool'].mean():.6f}"
+    )
+
+    # ------------------------------------------------------
+    # STEP 2: BUILD REBALANCED TRAINING SET FOR THIS CLIENT
+    # Keep ALL fraud cases, downsample legitimate to 10:1
+    # ------------------------------------------------------
+
+    fraud_df = pool_df[pool_df["fraud_bool"] == 1]
+    legit_df = pool_df[pool_df["fraud_bool"] == 0]
+
+    n_fraud = len(fraud_df)
+    n_legit_target = n_fraud * NEG_POS_RATIO
+
+    # Safety check (legitimate is always far larger than fraud here)
+    n_legit_target = min(n_legit_target, len(legit_df))
+
+    legit_sampled = legit_df.sample(
+        n=n_legit_target,
+        random_state=RANDOM_STATE
+    )
+
+    train_df = pd.concat(
+        [fraud_df, legit_sampled],
+        ignore_index=True
+    ).sample(
+        frac=1,
+        random_state=RANDOM_STATE
+    ).reset_index(drop=True)
+
+    print("\n[3] CLIENT TRAIN SPLIT (REBALANCED 10:1)")
+
+    print(
+        f"Shape       : {train_df.shape}"
+    )
+
+    print(
+        f"Fraud Cases : {train_df['fraud_bool'].sum()}"
+    )
+
+    print(
+        f"Legit Cases : {(train_df['fraud_bool'] == 0).sum()}"
+    )
+
+    print(
+        f"Fraud Rate  : "
+        f"{train_df['fraud_bool'].mean():.6f}"
     )
 
     # ------------------------------------------------------
@@ -181,12 +191,19 @@ global_test_df = pd.concat(
     global_test_parts,
 
     ignore_index=True
-)
+).sample(
+    frac=1,
+    random_state=RANDOM_STATE
+).reset_index(drop=True)
 
 print("\n[FINAL GLOBAL TEST SET]")
 
 print(
     f"Shape       : {global_test_df.shape}"
+)
+
+print(
+    f"Fraud Cases : {global_test_df['fraud_bool'].sum()}"
 )
 
 print(
@@ -220,11 +237,11 @@ print("\nCreated datasets:")
 for i in range(len(VARIANT_FILES)):
 
     print(
-        f" - fl_clients/client_{i+1}.csv"
+        f" - fl_clients/client_{i+1}.csv  (rebalanced 10:1 for training)"
     )
 
-print(" - global_test.csv")
+print(" - global_test.csv  (realistic ~1.1% fraud rate for evaluation)")
 
-print("\nNo train/test leakage.")
-print("Client heterogeneity preserved.")
-print("Fraud ratios preserved using stratified sampling.")
+print("\nNo train/test leakage (held out BEFORE rebalancing).")
+print("All fraud cases preserved in training.")
+print("Test set reflects real-world fraud distribution.")

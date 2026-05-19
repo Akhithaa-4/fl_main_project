@@ -1,0 +1,20 @@
+ISOLATED MODEL EVALUATION REPORT
+============================================================
+Training data : client_1.csv only
+No server, no aggregation, no collaboration
+
+Test Samples  : 250000
+Fraud Rate    : 0.0110
+Threshold     : 0.3737
+
+Performance Metrics
+------------------------------
+ACCURACY    : 0.7821
+PRECISION   : 0.0393
+RECALL      : 0.8000
+F1_SCORE    : 0.0749
+ROC_AUC     : 0.8603
+PR_AUC      : 0.0670
+
+Confusion Matrix
+TN:193324 FP:53921 FN:551 TP:2204

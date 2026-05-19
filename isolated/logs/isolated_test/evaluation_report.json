@@ -1,0 +1,21 @@
+{
+    "model": "Isolated MLP (Bank 1 only \u2014 no collaboration)",
+    "training_data": "client_1.csv only",
+    "test_samples": 250000,
+    "fraud_rate": 0.01102,
+    "threshold": 0.3736706899461015,
+    "metrics": {
+        "accuracy": 0.782112,
+        "precision": 0.039269487750556796,
+        "recall": 0.8,
+        "f1_score": 0.07486413043478261,
+        "roc_auc": 0.860297458023719,
+        "pr_auc": 0.06702838033277517
+    },
+    "confusion_matrix": {
+        "tn": 193324,
+        "fp": 53921,
+        "fn": 551,
+        "tp": 2204
+    }
+}

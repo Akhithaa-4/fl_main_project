@@ -1,20 +1,20 @@
 {
     "model": "FedAvg (Best Model)",
-    "test_samples": 200000,
-    "fraud_rate": 0.011025,
-    "threshold": 0.42955334456043714,
+    "test_samples": 250000,
+    "fraud_rate": 0.01102,
+    "threshold": 0.14050319553836196,
     "metrics": {
-        "accuracy": 0.75526,
-        "precision": 0.035089813212388854,
+        "accuracy": 0.911908,
+        "precision": 0.09309004899476263,
         "recall": 0.8,
-        "f1_score": 0.06723073404985136,
-        "roc_auc": 0.855791640248708,
-        "pr_auc": 0.09820004078712247
+        "f1_score": 0.16677386402330596,
+        "roc_auc": 0.9239366567303078,
+        "pr_auc": 0.16691955887609816
     },
     "confusion_matrix": {
-        "tn": 149288,
-        "fp": 48507,
-        "fn": 441,
-        "tp": 1764
+        "tn": 225773,
+        "fp": 21472,
+        "fn": 551,
+        "tp": 2204
     }
 }

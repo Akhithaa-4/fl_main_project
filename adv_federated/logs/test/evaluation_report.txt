@@ -1,17 +1,17 @@
-ADVANCED FEDERATED MODEL EVALUATION REPORT
+FEDERATED MODEL EVALUATION REPORT
 ============================================================
-Test Samples : 200000
-Fraud Rate   : 0.0129
-Threshold    : 0.4427
+Test Samples : 250000
+Fraud Rate : 0.0110
+Threshold : 0.3473
 
 Performance Metrics
 ------------------------------
-ACCURACY    : 0.7820
-PRECISION   : 0.0433
-RECALL      : 0.7502
-F1_SCORE    : 0.0818
-ROC_AUC     : 0.8487
-PR_AUC      : 0.1171
+ACCURACY    : 0.8376
+PRECISION   : 0.0522
+RECALL      : 0.8000
+F1_SCORE    : 0.0979
+ROC_AUC     : 0.8966
+PR_AUC      : 0.1443
 
 Confusion Matrix
-TN:154453 FP:42957 FN:647 TP:1943
+TN:207193 FP:40052 FN:551 TP:2204
