@@ -86,7 +86,7 @@ logger.addHandler(console_handler)
 # CONFIG
 # =============================================================================
 
-TARGET_RECALL = 0.81
+TARGET_RECALL = 0.80
 
 # =============================================================================
 # SAME 48 FEATURES USED IN FL
@@ -117,8 +117,7 @@ GLOBAL_FEATURES = [
     'session_length_in_minutes',
     'keep_alive_session',
     'device_distinct_emails_8w',
-    'device_fraud_count',
-    'month',
+    
 
     'payment_type_AA',
     'payment_type_AB',
@@ -147,8 +146,7 @@ GLOBAL_FEATURES = [
     'device_os_linux',
     'device_os_macintosh',
     'device_os_other',
-    'device_os_windows',
-    'device_os_x11'
+    'device_os_windows'
 ]
 
 # =============================================================================

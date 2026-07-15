@@ -2,7 +2,8 @@
 Isolated Learning Baseline — Bank 1 Only
 Trains a single MLP on client_1.csv with no communication,
 no aggregation, no knowledge of other banks.
-Evaluated on the same global_test.csv used by all other models.
+
+Evaluation is handled separately by isolated_evaluate.py
 """
 
 import os
@@ -15,18 +16,9 @@ import matplotlib.pyplot as plt
 
 from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_sample_weight
-from sklearn.metrics import (
-    roc_auc_score,
-    precision_recall_curve,
-    precision_score,
-    recall_score,
-    f1_score,
-    auc,
-    confusion_matrix,
-    classification_report,
-    ConfusionMatrixDisplay
-)
+from sklearn.metrics import roc_auc_score, f1_score
 
 warnings.filterwarnings("ignore")
 
@@ -38,12 +30,9 @@ SCRIPT_DIR   = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
 CLIENT_PATH  = os.path.join(PROJECT_ROOT, "dataset", "fl_clients", "client_1.csv")
-TEST_PATH    = os.path.join(PROJECT_ROOT, "dataset", "global_test.csv")
 MODEL_DIR    = os.path.join(SCRIPT_DIR, "models")
-OUTPUT_DIR   = os.path.join(SCRIPT_DIR, "logs", "isolated_test")
 
-os.makedirs(MODEL_DIR,   exist_ok=True)
-os.makedirs(OUTPUT_DIR,  exist_ok=True)
+os.makedirs(MODEL_DIR, exist_ok=True)
 
 # ============================================================
 # GLOBAL FEATURE LIST
@@ -93,26 +82,31 @@ print("ISOLATED LEARNING BASELINE — BANK 1 ONLY")
 print("=" * 70)
 
 print("\nLoading Bank 1 training data...")
-X_train, y_train = preprocess(CLIENT_PATH)
-print(f"Train set  : {X_train.shape}")
-print(f"Fraud cases: {int(y_train.sum())}")
-print(f"Fraud rate : {y_train.mean():.6f}")
+X_all, y_all = preprocess(CLIENT_PATH)
+print(f"Total samples : {X_all.shape[0]}")
+print(f"Fraud cases   : {int(y_all.sum())}")
+print(f"Fraud rate    : {y_all.mean():.4f}")
 
-print("\nLoading global test set...")
-X_test, y_test = preprocess(TEST_PATH)
-print(f"Test set   : {X_test.shape}")
-print(f"Fraud rate : {y_test.mean():.6f}")
+# ── Train / Validation split (80:20 stratified) ──────────────
+X_train, X_val, y_train, y_val = train_test_split(
+    X_all, y_all,
+    test_size=0.20,
+    stratify=y_all,
+    random_state=42
+)
+print(f"\nTrain split   : {X_train.shape[0]} samples")
+print(f"Val split     : {X_val.shape[0]} samples")
 
 # ============================================================
 # SCALE
 # ============================================================
 
-scaler        = StandardScaler()
-X_train_sc    = scaler.fit_transform(X_train)
-X_test_sc     = scaler.transform(X_test)
+scaler     = StandardScaler()
+X_train_sc = scaler.fit_transform(X_train)
+X_val_sc   = scaler.transform(X_val)
 
 joblib.dump(scaler, os.path.join(MODEL_DIR, "isolated_scaler.pkl"))
-print("\n✓ Scaler saved")
+print("✓ Scaler fitted and saved")
 
 # ============================================================
 # MODEL
@@ -138,21 +132,32 @@ sample_weights = compute_sample_weight(
 )
 
 # ============================================================
-# TRAIN
+# TRAINING LOOP WITH PER-EPOCH ACCURACY TRACKING
 # ============================================================
 
-# 30 epochs — no communication overhead so we can
-# afford more local training than federated rounds
 N_EPOCHS   = 30
 n_samples  = len(y_train)
 batch_size = 256
 classes    = np.array([0, 1])
 rng        = np.random.RandomState(42)
 
+history = {
+    "epoch":       [],
+    "train_acc":   [],
+    "val_acc":     [],
+    "val_roc_auc": [],
+    "val_f1":      []
+}
+
 print(f"\nTraining isolated MLP ({N_EPOCHS} epochs)...")
-print("No server. No aggregation. Bank 1 data only.\n")
+print("No server. No aggregation. Bank 1 data only.")
+print(f"\n{'Epoch':>6} {'Train Acc':>10} {'Val Acc':>10} "
+      f"{'Val ROC-AUC':>12} {'Val F1':>8}")
+print("-" * 52)
 
 for epoch in range(N_EPOCHS):
+
+    # ── shuffle and train one epoch ──────────────────────────
     idx    = rng.permutation(n_samples)
     X_shuf = X_train_sc[idx]
     y_shuf = y_train[idx]
@@ -167,10 +172,23 @@ for epoch in range(N_EPOCHS):
             sample_weight=w_shuf[start:end]
         )
 
-    if (epoch + 1) % 5 == 0:
-        acc = model.score(X_train_sc, y_train)
-        print(f"  Epoch {epoch+1:02d}/{N_EPOCHS} "
-              f"| Train accuracy: {acc:.4f}")
+    # ── compute metrics after each epoch ────────────────────
+    train_acc = model.score(X_train_sc, y_train)
+    val_acc   = model.score(X_val_sc,   y_val)
+
+    val_proba = model.predict_proba(X_val_sc)[:, 1]
+    val_pred  = (val_proba >= 0.5).astype(int)
+    val_roc   = roc_auc_score(y_val, val_proba)
+    val_f1    = f1_score(y_val, val_pred, zero_division=0)
+
+    history["epoch"].append(epoch + 1)
+    history["train_acc"].append(train_acc)
+    history["val_acc"].append(val_acc)
+    history["val_roc_auc"].append(val_roc)
+    history["val_f1"].append(val_f1)
+
+    print(f"{epoch+1:>6} {train_acc:>10.4f} {val_acc:>10.4f} "
+          f"{val_roc:>12.4f} {val_f1:>8.4f}")
 
 print("\n✓ Training complete")
 
@@ -185,167 +203,71 @@ weights = {
 model_path = os.path.join(MODEL_DIR, "isolated_bank1_model.json")
 with open(model_path, "w") as f:
     json.dump(weights, f)
-print(f"✓ Model saved: {model_path}")
+print(f"✓ Model saved : {model_path}")
 
 # ============================================================
-# PREDICT ON GLOBAL TEST SET
+# SAVE TRAINING HISTORY
 # ============================================================
 
-print("\nGenerating predictions on global test set...")
-
-n          = X_test_sc.shape[0]
-y_proba    = np.zeros(n, dtype=np.float64)
-batch_size = 20000
-
-for start in range(0, n, batch_size):
-    end              = min(start + batch_size, n)
-    y_proba[start:end] = model.predict_proba(
-        X_test_sc[start:end]
-    )[:, 1]
-    print(f"  {end}/{n} ({100*end/n:.0f}%)")
-
-print("✓ Predictions complete")
+history_path = os.path.join(MODEL_DIR, "isolated_training_history.json")
+with open(history_path, "w") as f:
+    json.dump(history, f, indent=2)
+print(f"✓ History saved: {history_path}")
 
 # ============================================================
-# THRESHOLD SELECTION
+# TRAINING CURVES PLOT
 # ============================================================
 
-pc, rc, thresholds = precision_recall_curve(y_test, y_proba)
-pc_arr = pc[:-1]
-rc_arr = rc[:-1]
-
-beta     = 2.0
-f2_scores = (
-    (1 + beta**2) * pc_arr * rc_arr
-) / (beta**2 * pc_arr + rc_arr + 1e-10)
-
-eligible = rc_arr >= 0.80
-
-if eligible.any():
-    best_idx = np.argmax(np.where(eligible, f2_scores, -1))
-else:
-    best_idx = np.argmin(np.abs(rc_arr - 0.80))
-
-threshold = thresholds[best_idx]
-
-print(f"\nSelected threshold : {threshold:.4f}")
-print(f"Recall             : {rc_arr[best_idx]:.4f}")
-print(f"Precision          : {pc_arr[best_idx]:.4f}")
-
-# ============================================================
-# FINAL METRICS
-# ============================================================
-
-y_pred    = (y_proba >= threshold).astype(int)
-roc_auc   = roc_auc_score(y_test, y_proba)
-pr_auc    = auc(rc, pc)
-precision = precision_score(y_test, y_pred, zero_division=0)
-recall    = recall_score(y_test, y_pred, zero_division=0)
-f1        = f1_score(y_test, y_pred, zero_division=0)
-accuracy  = (y_pred == y_test).mean()
-
-print("\n" + "=" * 70)
-print("FINAL TEST SET RESULTS — ISOLATED BANK 1 (UNSEEN DATA)")
-print("=" * 70)
-print(f"Accuracy : {accuracy:.4f}")
-print(f"Precision: {precision:.4f}")
-print(f"Recall   : {recall:.4f}")
-print(f"F1-score : {f1:.4f}")
-print(f"ROC-AUC  : {roc_auc:.4f}")
-print(f"PR-AUC   : {pr_auc:.4f}")
-
-print("\nClassification Report:")
-print(classification_report(
-    y_test, y_pred,
-    target_names=["Legitimate", "Fraud"]
-))
-
-cm = confusion_matrix(y_test, y_pred)
-tn, fp, fn, tp = cm.ravel()
-print(f"Confusion Matrix:\n{cm}")
-print(f"TN: {tn} | FP: {fp} | FN: {fn} | TP: {tp}")
-
-# ============================================================
-# PLOTS
-# ============================================================
-
-fig, ax = plt.subplots(figsize=(6, 5))
-ConfusionMatrixDisplay(
-    confusion_matrix=cm,
-    display_labels=["Legitimate", "Fraud"]
-).plot(ax=ax, cmap="Blues", values_format="d")
-plt.title("Confusion Matrix — Isolated Bank 1 (Unseen Test Set)")
-plt.tight_layout()
-plt.savefig(os.path.join(OUTPUT_DIR, "confusion_matrix.png"), dpi=300)
-plt.close()
-print("\n✓ Confusion matrix saved")
-
-from sklearn.metrics import roc_curve
 fig, axes = plt.subplots(1, 2, figsize=(14, 5))
 
-fpr, tpr, _ = roc_curve(y_test, y_proba)
-axes[0].plot(fpr, tpr, lw=2, color="steelblue",
-             label=f"AUC = {roc_auc:.4f}")
-axes[0].plot([0, 1], [0, 1], "--", color="gray")
-axes[0].set_title("ROC Curve — Isolated Bank 1 (Test Set)")
-axes[0].set_xlabel("False Positive Rate")
-axes[0].set_ylabel("True Positive Rate")
+axes[0].plot(history["epoch"], history["train_acc"],
+             label="Train Accuracy", color="steelblue", lw=2)
+axes[0].plot(history["epoch"], history["val_acc"],
+             label="Val Accuracy", color="darkorange",
+             lw=2, linestyle="--")
+axes[0].set_title("Training vs Validation Accuracy")
+axes[0].set_xlabel("Epoch")
+axes[0].set_ylabel("Accuracy")
 axes[0].legend()
 axes[0].grid(alpha=0.3)
 
-axes[1].plot(rc, pc, lw=2, color="darkorange",
-             label=f"PR-AUC = {pr_auc:.4f}")
-axes[1].set_title("PR Curve — Isolated Bank 1 (Test Set)")
-axes[1].set_xlabel("Recall")
-axes[1].set_ylabel("Precision")
+axes[1].plot(history["epoch"], history["val_roc_auc"],
+             label="Val ROC-AUC", color="green", lw=2)
+axes[1].plot(history["epoch"], history["val_f1"],
+             label="Val F1", color="purple",
+             lw=2, linestyle="--")
+axes[1].set_title("Validation ROC-AUC and F1 over Epochs")
+axes[1].set_xlabel("Epoch")
+axes[1].set_ylabel("Score")
 axes[1].legend()
 axes[1].grid(alpha=0.3)
 
+plt.suptitle("Isolated MLP (Bank 1 Only) — Training Curves",
+             fontsize=13, fontweight='bold')
 plt.tight_layout()
-plt.savefig(os.path.join(OUTPUT_DIR, "roc_pr_curves.png"), dpi=300)
+
+curves_path = os.path.join(MODEL_DIR, "isolated_training_curves.png")
+plt.savefig(curves_path, dpi=300)
 plt.close()
-print("✓ ROC/PR curves saved")
+print(f"✓ Training curves saved: {curves_path}")
 
 # ============================================================
-# SAVE REPORT
+# FINAL SUMMARY
 # ============================================================
 
-report = {
-    "model":        "Isolated MLP (Bank 1 only)",
-    "training_data": "client_1.csv only — no collaboration",
-    "test_samples": int(len(y_test)),
-    "fraud_rate":   float(y_test.mean()),
-    "threshold":    float(threshold),
-    "metrics": {
-        "accuracy":  float(accuracy),
-        "precision": float(precision),
-        "recall":    float(recall),
-        "f1_score":  float(f1),
-        "roc_auc":   float(roc_auc),
-        "pr_auc":    float(pr_auc)
-    },
-    "confusion_matrix": {
-        "tn": int(tn), "fp": int(fp),
-        "fn": int(fn), "tp": int(tp)
-    }
-}
+best_roc_epoch = history["val_roc_auc"].index(
+    max(history["val_roc_auc"])) + 1
+best_f1_epoch  = history["val_f1"].index(
+    max(history["val_f1"])) + 1
 
-with open(os.path.join(OUTPUT_DIR, "evaluation_report.json"), "w") as f:
-    json.dump(report, f, indent=4)
-
-with open(os.path.join(OUTPUT_DIR, "evaluation_report.txt"), "w",
-          encoding="utf-8") as f:
-    f.write("ISOLATED LEARNING BASELINE — BANK 1 ONLY\n")
-    f.write("=" * 60 + "\n")
-    f.write("Training data : client_1.csv only\n")
-    f.write("No server, no aggregation, no collaboration\n\n")
-    f.write(f"Test Samples  : {len(y_test)}\n")
-    f.write(f"Fraud Rate    : {y_test.mean():.4f}\n")
-    f.write(f"Threshold     : {threshold:.4f}\n\n")
-    f.write("Performance Metrics\n" + "-" * 30 + "\n")
-    for k, v in report["metrics"].items():
-        f.write(f"{k.upper():12}: {v:.4f}\n")
-    f.write(f"\nConfusion Matrix\nTN:{tn} FP:{fp} FN:{fn} TP:{tp}\n")
-
-print("\n✓ Report saved: logs/isolated_test/")
+print("\n" + "=" * 70)
+print("TRAINING SUMMARY")
+print("=" * 70)
+print(f"Final Train Accuracy : {history['train_acc'][-1]:.4f}")
+print(f"Final Val Accuracy   : {history['val_acc'][-1]:.4f}")
+print(f"Best Val ROC-AUC     : {max(history['val_roc_auc']):.4f} "
+      f"(epoch {best_roc_epoch})")
+print(f"Best Val F1          : {max(history['val_f1']):.4f} "
+      f"(epoch {best_f1_epoch})")
+print("\nNext step: run isolated_evaluate.py for full test set evaluation.")
 print("=" * 70)

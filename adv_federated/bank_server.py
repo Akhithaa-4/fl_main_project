@@ -1,1206 +1,380 @@
 import socket
 import json
-import numpy as np
-import time
 import os
-
-BASE_DIR = os.path.dirname(
-    os.path.abspath(__file__)
-)
-
-MODEL_DIR = os.path.join(
-    BASE_DIR,
-    "models"
-)
-
-LOG_DIR = os.path.join(
-    BASE_DIR,
-    "logs"
-)
-
-os.makedirs(
-    MODEL_DIR,
-    exist_ok=True
-)
-
-os.makedirs(
-    LOG_DIR,
-    exist_ok=True
-)
-
-# ==========================================================
-# SERVER STATE
-# ==========================================================
+import numpy as np
 
 server_status = "STOPPED"
-
 connected_banks = 0
-
 current_round = 0
-
 last_aggregation = "Not started"
-
 latest_metrics = {
-
     "accuracy": None,
-
     "recall": None,
-
     "auc": None
 }
 
 
-# ==========================================================
-# FEDERATED SERVER
-# ==========================================================
-
 class FederatedServer:
-
-    def __init__(
-
-        self,
-
-        host='localhost',
-
-        port=5000,
-
-        num_clients=5,
-
-        aggregation_method='fedavg',
-
-        clipping_norm=10.0,
-
-        dp_noise_std=0.0,
-
-        use_secure_aggregation=True
-    ):
-
+    def __init__(self, host='localhost', port=5000, num_clients=5):
         self.host = host
-
         self.port = port
-
         self.num_clients = num_clients
 
         self.server_socket = None
-
         self.client_sockets = {}
+        self.recv_buffers = {}
 
         self.round_num = 0
-
         self.global_weights = None
-
         self.training_history = []
 
         self.best_accuracy = 0.0
-
         self.best_recall = 0.0
-
         self.best_auc = 0.0
+        self.rounds_since_improvement = 0
 
-        self.aggregation_method = aggregation_method
+        self.round_public_keys = {}
 
-        self.clipping_norm = clipping_norm
-
-        self.dp_noise_std = dp_noise_std
-
-        self.use_secure_aggregation = use_secure_aggregation
-
-    # ======================================================
-    # CLIPPING
-    # ======================================================
-
-    def _clip_weights(self, weights):
-
-        clipped = {
-
-            'coefs': [],
-
-            'intercepts': []
-        }
-
-        total_norm_sq = 0.0
-
-        for coef in weights['coefs']:
-
-            arr = np.array(
-                coef,
-                dtype=float
-            )
-
-            total_norm_sq += np.sum(
-                arr ** 2
-            )
-
-        for intercept in weights['intercepts']:
-
-            arr = np.array(
-                intercept,
-                dtype=float
-            )
-
-            total_norm_sq += np.sum(
-                arr ** 2
-            )
-
-        total_norm = float(
-            np.sqrt(total_norm_sq)
-        )
-
-        scale = (
-
-            1.0
-
-            if total_norm <= self.clipping_norm
-
-            else self.clipping_norm / (
-                total_norm + 1e-12
-            )
-        )
-
-        for coef in weights['coefs']:
-
-            clipped['coefs'].append(
-
-                (
-                    np.array(
-                        coef,
-                        dtype=float
-                    ) * scale
-                ).tolist()
-            )
-
-        for intercept in weights['intercepts']:
-
-            clipped['intercepts'].append(
-
-                (
-                    np.array(
-                        intercept,
-                        dtype=float
-                    ) * scale
-                ).tolist()
-            )
-
-        return clipped
-
-    # ======================================================
-    # SUBTRACT MASK
-    # ======================================================
-
-    def _subtract_weighted_mask(
-
-        self,
-
-        agg_weights,
-
-        mask,
-
-        factor
-    ):
-
-        for layer in range(
-
-            len(agg_weights['coefs'])
-        ):
-
-            agg_weights['coefs'][layer] = (
-
-                np.array(
-                    agg_weights['coefs'][layer],
-                    dtype=float
-                )
-
-                -
-
-                np.array(
-                    mask['coefs'][layer],
-                    dtype=float
-                ) * factor
-
-            ).tolist()
-
-            agg_weights['intercepts'][layer] = (
-
-                np.array(
-                    agg_weights['intercepts'][layer],
-                    dtype=float
-                )
-
-                -
-
-                np.array(
-                    mask['intercepts'][layer],
-                    dtype=float
-                ) * factor
-
-            ).tolist()
-
-    # ======================================================
-    # START SERVER
-    # ======================================================
+    # ========================================================
+    # SERVER STARTUP
+    # ========================================================
 
     def start_server(self):
+        self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.server_socket.bind((self.host, self.port))
+        self.server_socket.listen(self.num_clients)
 
-        self.server_socket = socket.socket(
-
-            socket.AF_INET,
-
-            socket.SOCK_STREAM
-        )
-
-        self.server_socket.setsockopt(
-
-            socket.SOL_SOCKET,
-
-            socket.SO_REUSEADDR,
-
-            1
-        )
-
-        self.server_socket.bind(
-
-            (
-                self.host,
-                self.port
-            )
-        )
-
-        self.server_socket.listen(
-            self.num_clients
-        )
-
-        print(
-
-            "\n" +
-
-            "=" * 60
-        )
-
-        print(
-            "FEDERATED SERVER "
-            "(SECURE AGGREGATION)"
-        )
-
-        print("=" * 60)
-
-        print(
-            f"Waiting for "
-            f"{self.num_clients} banks..."
-        )
+        print(f"\n{'=' * 60}\nFEDERATED SERVER (DH SecureAgg)\n{'=' * 60}")
+        print(f"Waiting for {self.num_clients} banks...")
 
         for _ in range(self.num_clients):
+            client_socket, _ = self.server_socket.accept()
 
-            client_socket, _ = (
+            bank_id = None
+            buffer = b""
 
-                self.server_socket.accept()
-            )
-
-            msg_data = b''
-
-            while True:
-
-                chunk = client_socket.recv(
-                    65536
-                )
-
+            while b"\n" not in buffer:
+                chunk = client_socket.recv(65536)
                 if not chunk:
                     break
+                buffer += chunk
 
-                msg_data += chunk
+            if b"\n" not in buffer:
+                client_socket.close()
+                continue
 
-                if b'\n' in msg_data:
-                    break
+            line, remainder = buffer.split(b"\n", 1)
+            msg = json.loads(line.decode("utf-8", errors="ignore").strip())
 
-            msg = json.loads(
+            bank_id = msg["bank_id"]
+            self.client_sockets[bank_id] = client_socket
+            self.recv_buffers[bank_id] = remainder
 
-                msg_data.decode(
-                    'utf-8'
-                ).strip()
-            )
+            print(f"✓ Bank {bank_id} connected")
+            self.send_message(bank_id, {"type": "joined"})
 
-            bank_id = msg['bank_id']
+        print("\n✓ All banks connected. Starting training...\n")
 
-            self.client_sockets[
-                bank_id
-            ] = client_socket
-
-            print(
-                f"✓ Bank {bank_id} connected"
-            )
-
-            self.send_message(
-
-                bank_id,
-
-                {'type': 'joined'}
-            )
-
-        print(
-            "\n✓ All banks connected. "
-            "Starting training...\n"
-        )
-
-        global server_status
-        global connected_banks
-
+        global server_status, connected_banks
         server_status = "RUNNING"
+        connected_banks = len(self.client_sockets)
 
-        connected_banks = self.num_clients
+    # ========================================================
+    # SOCKET HELPERS
+    # ========================================================
 
-    # ======================================================
-    # SEND MESSAGE
-    # ======================================================
-
-    def send_message(
-
-        self,
-
-        client_id,
-
-        message
-    ):
-
+    def send_message(self, client_id, message):
         try:
-
-            msg = json.dumps(
-                message,
-                default=str
-            )
-
-            self.client_sockets[
-                client_id
-            ].sendall(
-
-                msg.encode('utf-8')
-
-                +
-
-                b'\n'
-            )
-
+            payload = json.dumps(message, default=str).encode("utf-8") + b"\n"
+            self.client_sockets[client_id].sendall(payload)
             return True
-
-        except Exception:
-
+        except Exception as e:
+            print(f"✗ Send failed to Bank {client_id}: {e}")
             return False
 
-    # ======================================================
-    # RECEIVE MESSAGE
-    # ======================================================
-
-    def receive_message(
-
-        self,
-
-        client_id,
-
-        timeout=None
-    ):
-
+    def receive_message(self, client_id, timeout=None):
         try:
-
             sock = self.client_sockets[client_id]
+            sock.settimeout(timeout)
 
-            if timeout:
-                sock.settimeout(timeout)
-            else:
-                sock.settimeout(None)  # blocking
+            if client_id not in self.recv_buffers:
+                self.recv_buffers[client_id] = b""
 
-            data = b''
-
-            while True:
-
-                chunk = sock.recv(65536 * 4)
-
+            while b"\n" not in self.recv_buffers[client_id]:
+                chunk = sock.recv(65536)
                 if not chunk:
                     return None
+                self.recv_buffers[client_id] += chunk
 
-                data += chunk
+            line, self.recv_buffers[client_id] = self.recv_buffers[client_id].split(b"\n", 1)
+            return json.loads(line.decode("utf-8", errors="ignore").strip())
 
-                if b'\n' in data:
-                    break
-
-            # Always restore to blocking after receive
-            sock.settimeout(None)
-
-            line, _, _ = data.partition(b'\n')
-
-            return json.loads(
-
-                line.decode(
-                    'utf-8'
-                ).strip()
-            )
-
-        except Exception:
-
-            # Restore to blocking even on error
+        except Exception as e:
+            print(f"✗ Receive failed from Bank {client_id}: {e}")
+            return None
+        finally:
             try:
                 self.client_sockets[client_id].settimeout(None)
             except Exception:
                 pass
 
-            return None
-
-    # ======================================================
-    # BROADCAST
-    # ======================================================
-
     def broadcast(self, message):
+        for bank_id in sorted(self.client_sockets.keys()):
+            self.send_message(bank_id, message)
 
-        for bank_id in range(
+    def broadcast_stop(self):
+        for bank_id in sorted(self.client_sockets.keys()):
+            try:
+                self.send_message(bank_id, {"type": "stop"})
+            except Exception:
+                pass
 
-            1,
+    # ========================================================
+    # WEIGHT HELPERS
+    # ========================================================
 
-            self.num_clients + 1
-        ):
-
-            self.send_message(
-
-                bank_id,
-
-                message
-            )
-
-    # ======================================================
-    # AGGREGATION
-    # ======================================================
-
-    def aggregate_weights(
-
-        self,
-
-        all_updates,
-
-        data_sizes
-    ):
-
-        print(
-
-            f"\n[Aggregation] "
-
-            f"Method="
-
-            f"{self.aggregation_method.upper()} "
-
-            f"| SecureAgg="
-
-            f"{self.use_secure_aggregation}"
-        )
-
-        total_data = sum(data_sizes)
-
-        ref_coefs = all_updates[0]['coefs']
-
-        ref_intercepts = all_updates[0]['intercepts']
-
-        avg_coefs = [
-
-            np.zeros_like(
-                np.array(c),
-                dtype=float
-            )
-
-            for c in ref_coefs
-        ]
-
-        avg_intercepts = [
-
-            np.zeros_like(
-                np.array(i),
-                dtype=float
-            )
-
-            for i in ref_intercepts
-        ]
-
-        prepared_updates = [
-
-            self._clip_weights(update)
-
-            for update in all_updates
-        ]
-
-        for i, update in enumerate(
-            prepared_updates
-        ):
-
-            factor = (
-                data_sizes[i] / total_data
-            )
-
-            for layer in range(
-                len(avg_coefs)
-            ):
-
-                avg_coefs[layer] += (
-
-                    np.array(
-                        update['coefs'][layer],
-                        dtype=float
-                    )
-
-                    * factor
-                )
-
-                avg_intercepts[layer] += (
-
-                    np.array(
-                        update['intercepts'][layer],
-                        dtype=float
-                    )
-
-                    * factor
-                )
-
-        if self.dp_noise_std > 0:
-
-            for layer in range(
-                len(avg_coefs)
-            ):
-
-                avg_coefs[layer] += np.random.normal(
-
-                    0,
-
-                    self.dp_noise_std,
-
-                    size=avg_coefs[layer].shape
-                )
-
-                avg_intercepts[layer] += np.random.normal(
-
-                    0,
-
-                    self.dp_noise_std,
-
-                    size=avg_intercepts[layer].shape
-                )
-
+    def deserialize_weights(self, weights):
         return {
-
-            'coefs': [
-
-                c.tolist()
-
-                for c in avg_coefs
-            ],
-
-            'intercepts': [
-
-                i.tolist()
-
-                for i in avg_intercepts
-            ]
+            "coefs": [np.array(w, dtype=np.float64) for w in weights["coefs"]],
+            "intercepts": [np.array(b, dtype=np.float64) for b in weights["intercepts"]]
         }
 
-    # ======================================================
-    # RUN ROUND
-    # ======================================================
+    def serialize_weights(self, weights):
+        return {
+            "coefs": [w.tolist() for w in weights["coefs"]],
+            "intercepts": [b.tolist() for b in weights["intercepts"]]
+        }
+
+    def zeros_like_weights(self, ref):
+        return {
+            "coefs": [np.zeros_like(w) for w in ref["coefs"]],
+            "intercepts": [np.zeros_like(b) for b in ref["intercepts"]]
+        }
+
+    def add_weights(self, a, b):
+        return {
+            "coefs": [a["coefs"][i] + b["coefs"][i] for i in range(len(a["coefs"]))],
+            "intercepts": [a["intercepts"][i] + b["intercepts"][i] for i in range(len(a["intercepts"]))]
+        }
+
+    def subtract_weights(self, a, b):
+        return {
+            "coefs": [a["coefs"][i] - b["coefs"][i] for i in range(len(a["coefs"]))],
+            "intercepts": [a["intercepts"][i] - b["intercepts"][i] for i in range(len(a["intercepts"]))]
+        }
+
+    # ========================================================
+    # AGGREGATION
+    # ========================================================
+
+    def aggregate_masked_updates(self, all_updates, data_sizes):
+        total_data = sum(data_sizes)
+        ref = self.deserialize_weights(all_updates[0])
+        agg = self.zeros_like_weights(ref)
+
+        for i, upd in enumerate(all_updates):
+            factor = data_sizes[i] / total_data
+            upd_np = self.deserialize_weights(upd)
+
+            for layer in range(len(agg["coefs"])):
+                agg["coefs"][layer] += upd_np["coefs"][layer] * factor
+                agg["intercepts"][layer] += upd_np["intercepts"][layer] * factor
+
+        return agg
+
+    def aggregate_masks(self, all_masks, data_sizes):
+        total_data = sum(data_sizes)
+        ref = self.deserialize_weights(all_masks[0])
+        agg = self.zeros_like_weights(ref)
+
+        for i, m in enumerate(all_masks):
+            factor = data_sizes[i] / total_data
+            mask_np = self.deserialize_weights(m)
+
+            for layer in range(len(agg["coefs"])):
+                agg["coefs"][layer] += mask_np["coefs"][layer] * factor
+                agg["intercepts"][layer] += mask_np["intercepts"][layer] * factor
+
+        return agg
+
+    # ========================================================
+    # ROUND
+    # ========================================================
 
     def run_round(self):
-
-        global current_round
-        global last_aggregation
-        global latest_metrics
+        global current_round, last_aggregation, latest_metrics
 
         self.round_num += 1
-
-        print(
-            "\n" + "=" * 60
-        )
-
-        print(
-            f"ROUND {self.round_num}"
-        )
-
-        print("=" * 60)
+        print(f"\n{'=' * 60}\nROUND {self.round_num}\n{'=' * 60}")
 
         current_round = self.round_num
-
         last_aggregation = "In progress"
+        self.round_public_keys = {}
 
-        # --------------------------------------------------
-
-        print(
-            "[Step 1] Broadcasting "
-            "Global Model..."
-        )
-
+        print("[Step 1] Broadcasting Global Model...")
         self.broadcast({
-
-            'type': 'start_round',
-
-            'round': self.round_num,
-
-            'global_weights': self.global_weights,
-
-            'secure_aggregation': True,
-
-            'secure_agg_method': 'bonawitz',
-
-            'num_clients': self.num_clients
+            "type": "start_round",
+            "round": self.round_num,
+            "global_weights": self.global_weights
         })
 
-        # --------------------------------------------------
+        print("[Step 2] Collecting DH Public Keys...")
+        for bank_id in sorted(self.client_sockets.keys()):
+            msg = self.receive_message(bank_id, timeout=600)
 
-        print(
-            "[Step 2] Collecting "
-            "SecureAgg Public Keys..."
-        )
-
-        pubkeys = {}
-
-        for bank_id in range(
-
-            1,
-
-            self.num_clients + 1
-        ):
-
-            msg = self.receive_message(
-
-                bank_id,
-
-                timeout=120
-            )
-
-            if (
-
-                msg and
-
-                msg.get('type') == 'secagg_pubkey'
-
-                and
-
-                msg.get('round') == self.round_num
-            ):
-
-                pubkeys[bank_id] = (
-                    msg['pubkey']
-                )
-
-                print(
-
-                    f"  ✓ Bank {bank_id} "
-
-                    f"pubkey received"
-                )
-
+            if msg and msg.get("type") == "dh_public_key":
+                self.round_public_keys[bank_id] = int(msg["public_key"])
+                print(f"✓ Bank {bank_id} public key received")
             else:
-
-                print(
-
-                    f"  ✗ Bank {bank_id} "
-
-                    f"failed to send pubkey"
-                )
-
+                print(f"✗ Bank {bank_id} failed to send public key")
                 return False
 
-        # --------------------------------------------------
-
-        print(
-            "[Step 3] Broadcasting "
-            "SecureAgg Peer Keys..."
-        )
-
+        print("[Step 3] Broadcasting Peer Public Keys...")
         self.broadcast({
-
-            'type': 'secagg_pubkeys',
-
-            'round': self.round_num,
-
-            'pubkeys': pubkeys
+            "type": "peer_public_keys",
+            "round": self.round_num,
+            "public_keys": {str(k): int(v) for k, v in self.round_public_keys.items()}
         })
 
-        # --------------------------------------------------
-
-        print(
-            "[Step 4] Collecting "
-            "Masked Local Updates..."
-        )
-
-        updates = []
-
+        print("[Step 4] Collecting Masked Updates...")
+        masked_updates = []
         sizes = []
 
-        active_clients = []
+        for bank_id in sorted(self.client_sockets.keys()):
+            msg = self.receive_message(bank_id, timeout=600)
 
-        for bank_id in range(
-
-            1,
-
-            self.num_clients + 1
-        ):
-
-            msg = self.receive_message(
-
-                bank_id,
-
-                timeout=900
-            )
-
-            if (
-
-                msg and
-
-                msg.get('type') == 'local_update_masked'
-
-                and
-
-                msg.get('round') == self.round_num
-            ):
-
-                updates.append(
-                    msg['weights']
-                )
-
-                sizes.append(
-                    msg['data_size']
-                )
-
-                active_clients.append(
-                    bank_id
-                )
-
-                print(
-
-                    f"  ✓ Bank {bank_id} "
-
-                    f"masked update received"
-                )
-
+            if msg and msg.get("type") == "masked_update":
+                masked_updates.append(msg["masked_delta"])
+                sizes.append(msg["data_size"])
+                print(f"✓ Bank {bank_id} masked update received")
             else:
-
-                print(
-
-                    f"  ⚠ Bank {bank_id} "
-
-                    f"dropped before masked update"
-                )
-
-        if len(active_clients) < 2:
-
-            print(
-                "✗ Not enough active clients"
-            )
-
-            return False
-
-        # --------------------------------------------------
-
-        self.global_weights = self.aggregate_weights(
-
-            updates,
-
-            sizes
-        )
-
-        print(
-            "✓ Masked global model created"
-        )
-
-        # --------------------------------------------------
-
-        print(
-            "[Step 5] Collecting "
-            "Unmask Contributions..."
-        )
-
-        active_total_data = float(
-            sum(sizes)
-        )
-
-        size_map = {
-
-            cid: sz
-
-            for cid, sz in zip(
-                active_clients,
-                sizes
-            )
-        }
-
-        dropped_clients = [
-
-            cid
-
-            for cid in range(
-
-                1,
-
-                self.num_clients + 1
-            )
-
-            if cid not in active_clients
-        ]
-
-        for cid in active_clients:
-
-            self.send_message(cid, {
-
-                'type': 'secagg_unmask_request',
-
-                'round': self.round_num,
-
-                'active_clients': active_clients,
-
-                'dropped_clients': dropped_clients
-            })
-
-        for cid in active_clients:
-
-            msg = self.receive_message(
-
-                cid,
-
-                timeout=180
-            )
-
-            if (
-
-                not msg
-
-                or
-
-                msg.get('type') != 'secagg_unmask_contrib'
-
-                or
-
-                msg.get('round') != self.round_num
-            ):
-
-                print(
-                    f"✗ Missing unmask "
-                    f"contribution from "
-                    f"Bank {cid}"
-                )
-
+                print(f"✗ Bank {bank_id} failed during masked upload")
                 return False
 
-            factor = (
+        # Masks cancel automatically — no unmask phase needed
+        true_delta = self.aggregate_masked_updates(masked_updates, sizes)
 
-                size_map[cid]
+        if self.global_weights is None:
+            self.global_weights = self.serialize_weights(true_delta)
+        else:
+            global_np = self.deserialize_weights(self.global_weights)
+            updated = self.add_weights(global_np, true_delta)
+            self.global_weights = self.serialize_weights(updated)
 
-                / active_total_data
-            )
+        print("✓ New Global Model created")
 
-            self._subtract_weighted_mask(
-
-                self.global_weights,
-
-                msg['self_mask'],
-
-                factor
-            )
-
-            self._subtract_weighted_mask(
-
-                self.global_weights,
-
-                msg['dropped_pairwise_mask'],
-
-                factor
-            )
-
-            print(
-
-                f"✓ Bank {cid} "
-
-                f"unmask contribution applied"
-            )
-
-        print(
-            "✓ Aggregate-only unmask completed"
-        )
-
-        # --------------------------------------------------
-
-        gw0 = np.array(
-            self.global_weights['coefs'][0]
-        )
-
-        gb0 = np.array(
-            self.global_weights['intercepts'][0]
-        )
-
-        print(
-            "\n[Aggregation Result] "
-            "Global Model Snapshot"
-        )
-
-        print(
-            f"→ Global Layer-1 "
-            f"weights shape: {gw0.shape}"
-        )
-
-        print(
-            f"→ Global Layer-1 "
-            f"bias shape: {gb0.shape}"
-        )
-
-        print(
-            f"→ Global weight sample: "
-            f"{gw0.flatten()[:3]}"
-        )
-
-        print(
-            f"→ Global bias sample: "
-            f"{gb0[:3]}"
-        )
-
-        # --------------------------------------------------
-
-        print(
-            "\n[Step 6] "
-            "Distributing for Evaluation..."
-        )
-
+        print("[Step 5] Distributing for Evaluation...")
         self.broadcast({
-
-            'type': 'request_metrics',
-
-            'round': self.round_num,
-
-            'global_weights': self.global_weights
+            "type": "request_metrics",
+            "round": self.round_num,
+            "global_weights": self.global_weights
         })
 
         metrics = []
+        for bank_id in sorted(self.client_sockets.keys()):
+            msg = self.receive_message(bank_id, timeout=600)
+            if msg and msg.get("type") == "metrics":
+                metrics.append(msg["metrics"])
+                print(f"✓ Bank {bank_id}: Acc {msg['metrics']['accuracy']:.4f}")
+            else:
+                print(f"✗ Bank {bank_id} failed during metrics phase")
+                return False
 
-        for bank_id in range(
-
-            1,
-
-            self.num_clients + 1
-        ):
-
-            msg = self.receive_message(
-                bank_id
-            )
-
-            if (
-
-                msg and
-
-                msg['type'] == 'metrics'
-            ):
-
-                metrics.append(
-                    msg['metrics']
-                )
-
-                print(
-
-                    f"✓ Bank {bank_id}: "
-
-                    f"Acc "
-
-                    f"{msg['metrics']['accuracy']:.4f}"
-                )
-
-        avg_acc = np.mean([
-            m['accuracy']
-            for m in metrics
-        ])
-
-        avg_rec = np.mean([
-            m['recall']
-            for m in metrics
-        ])
-
-        avg_auc = np.mean([
-            m['auc']
-            for m in metrics
-        ])
-
-        avg_pre = np.mean([
-            m['precision']
-            for m in metrics
-            if 'precision' in m
-        ]) if metrics else 0.0
-
-        avg_f1 = np.mean([
-            m['f1']
-            for m in metrics
-            if 'f1' in m
-        ]) if metrics else 0.0
+        avg_acc = np.mean([m["accuracy"] for m in metrics])
+        avg_prec = np.mean([m["precision"] for m in metrics])
+        avg_rec = np.mean([m["recall"] for m in metrics])
+        avg_f1 = np.mean([m["f1"] for m in metrics])
+        avg_auc = np.mean([m["auc"] for m in metrics])
 
         latest_metrics["accuracy"] = avg_acc
-
         latest_metrics["recall"] = avg_rec
-
         latest_metrics["auc"] = avg_auc
-
         last_aggregation = "Completed"
 
         print(
-
             f"\nROUND RESULT: "
-
             f"Accuracy {avg_acc:.4f}, "
-
-            f"Precision {avg_pre:.4f}, "
-
+            f"Precision {avg_prec:.4f}, "
             f"Recall {avg_rec:.4f}, "
-
             f"F1 {avg_f1:.4f}, "
-
             f"AUC {avg_auc:.4f}"
         )
 
         self.training_history.append({
-
-            'round': self.round_num,
-
-            'accuracy': avg_acc,
-
-            'recall': avg_rec,
-
-            'auc': avg_auc,
-
-            'metrics': metrics,
-
-            'active_clients': active_clients
+            "round": self.round_num,
+            "accuracy": avg_acc,
+            "precision": avg_prec,
+            "recall": avg_rec,
+            "f1": avg_f1,
+            "auc": avg_auc,
+            "metrics": metrics
         })
 
-        # --------------------------------------------------
-        # Save best model by AUC with recall floor of 0.80.
-        # Recall is always ~0.80 from round 1 so saving by
-        # recall improvement is meaningless — the model that
-        # fluctuates from 0.8000 to 0.8001 is not meaningfully
-        # better. AUC measures true discrimination ability and
-        # keeps improving across rounds — save the best AUC
-        # model that still meets the recall requirement.
-        # --------------------------------------------------
+        os.makedirs("models", exist_ok=True)
 
-        # Track rounds since last improvement (for early stopping)
-        if not hasattr(self, 'rounds_since_improvement'):
-            self.rounds_since_improvement = 0
-
-        improved = avg_rec >= 0.80 and avg_auc > self.best_auc + 1e-4
+        improved = avg_rec >= 0.78 and avg_auc > self.best_auc + 1e-4
 
         if improved:
-
-            self.best_auc    = avg_auc
+            self.best_auc = avg_auc
             self.best_recall = avg_rec
             self.rounds_since_improvement = 0
 
-            with open(
+            with open("models/best_dh_secureagg_model.json", "w") as f:
+                json.dump(self.global_weights, f)
 
-                os.path.join(
-
-                    MODEL_DIR,
-
-                    "best_secureagg_model.json"
-                ),
-
-                'w'
-            ) as f:
-
-                json.dump(
-                    self.global_weights,
-                    f
-                )
-
-            print(
-                f"★ Best SecureAgg Model Saved "
-                f"(AUC={avg_auc:.4f}, "
-                f"Recall={avg_rec:.4f})"
-            )
+            print(f"★ Best DH SecureAgg Model Saved (AUC={avg_auc:.4f}, Recall={avg_rec:.4f})")
         else:
             self.rounds_since_improvement += 1
-            print(
-                f"  No AUC improvement "
-                f"({self.rounds_since_improvement} rounds since best "
-                f"= {self.best_auc:.4f})"
-            )
+            print(f"No AUC improvement ({self.rounds_since_improvement} rounds since best = {self.best_auc:.4f})")
+
         return True
 
-    # ======================================================
-    # RUN
-    # ======================================================
+    # ========================================================
+    # MAIN LOOP
+    # ========================================================
 
     def run(self, rounds=80, patience=10):
-        """
-        rounds   : maximum number of rounds to run
-        patience : stop early if AUC doesn't improve for this many rounds
-        """
+        try:
+            for _ in range(rounds):
+                ok = self.run_round()
+                if not ok:
+                    print("Stopping due to round failure.")
+                    break
 
-        for r in range(rounds):
+                if self.rounds_since_improvement >= patience:
+                    print("\n" + "=" * 60)
+                    print(f"EARLY STOPPING: No AUC improvement for {patience} rounds.")
+                    print(f"Best AUC achieved: {self.best_auc:.4f}")
+                    print("=" * 60)
+                    break
+        finally:
+            self.broadcast_stop()
 
-            if not self.run_round():
-                break
+        with open("dh_secureagg_results.json", "w") as f:
+            json.dump({"history": self.training_history}, f, indent=2)
 
-            # Early stopping: if no AUC improvement for `patience`
-            # rounds, stop training. Saves time once the model plateaus.
-            if (
-                hasattr(self, 'rounds_since_improvement')
-                and self.rounds_since_improvement >= patience
-            ):
-                print(
-                    "\n" + "=" * 60
-                )
-                print(
-                    f"EARLY STOPPING: No AUC improvement for "
-                    f"{patience} rounds."
-                )
-                print(
-                    f"Best AUC achieved: {self.best_auc:.4f}"
-                )
-                print(
-                    "=" * 60
-                )
-                break
-
-        with open(
-
-            os.path.join(
-
-                LOG_DIR,
-
-                "secureagg_results.json"
-            ),
-
-            'w'
-        ) as f:
-
-            json.dump({
-
-                'history': self.training_history
-
-            }, f, indent=2)
-
-    # ======================================================
-    # CLOSE
-    # ======================================================
+        print("\n✓ Training history saved to dh_secureagg_results.json")
+        print("✓ Best model saved to models/best_dh_secureagg_model.json")
 
     def close(self):
-
         for s in self.client_sockets.values():
-
-            s.close()
-
+            try:
+                s.close()
+            except Exception:
+                pass
         if self.server_socket:
+            try:
+                self.server_socket.close()
+            except Exception:
+                pass
 
-            self.server_socket.close()
-
-
-# ==========================================================
-# MAIN
-# ==========================================================
 
 if __name__ == "__main__":
-
     server = FederatedServer()
-
     try:
-
         server.start_server()
-
         server.run(rounds=80, patience=10)
-
     finally:
-
         server.close()
         

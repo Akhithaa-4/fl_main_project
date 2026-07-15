@@ -12,14 +12,14 @@
     :root {
       --bg:#f7f6f2; --surface:#fcfbf8; --surface-2:#f0ece6; --text:#25221d;
       --muted:#6f6b64; --border:#d8d3cb;
-      --baseline:#275f8e; --federated:#01696f; --advanced:#7a39bb;
+      --baseline:#275f8e; --federated:#01696f; --advanced:#7a39bb; --isolated:#b8451f;
       --good:#2f7d32; --warn:#a86318;
       --radius-sm:12px; --radius-lg:20px; --shadow:0 12px 30px rgba(0,0,0,.06);
     }
     [data-theme="dark"] {
       --bg:#171614; --surface:#1d1c1a; --surface-2:#26231f; --text:#ece6dd;
       --muted:#b2aba1; --border:#3b3835;
-      --baseline:#79a8d3; --federated:#58a39f; --advanced:#b792df;
+      --baseline:#79a8d3; --federated:#58a39f; --advanced:#b792df; --isolated:#e08a63;
       --good:#80ca74; --warn:#e0a15f; --shadow:0 12px 30px rgba(0,0,0,.28);
     }
     *{box-sizing:border-box} html{scroll-behavior:smooth}
@@ -44,21 +44,22 @@
     .chip.err{color:var(--warn);border-color:var(--warn)}
     .kpi .tag{display:inline-flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--muted);font-size:14px}
     .dot{width:10px;height:10px;border-radius:50%}
-    .b{background:var(--baseline)} .f{background:var(--federated)} .a{background:var(--advanced)}
+    .b{background:var(--baseline)} .f{background:var(--federated)} .a{background:var(--advanced)} .i{background:var(--isolated)}
     .num{font-size:clamp(1.6rem,3vw,2.4rem);font-weight:800}
     .lbl{color:var(--muted);font-size:14px;margin-top:6px}
     table{width:100%;border-collapse:collapse;font-size:14px}
     th,td{padding:12px 10px;border-bottom:1px solid var(--border);text-align:left}
     th{color:var(--muted);font-weight:600}
     .best{color:var(--good);font-weight:700} .warn{color:var(--warn);font-weight:700}
-    canvas{width:100%!important;height:320px!important}
+    canvas{width:100%!important;height:340px!important}
     .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;margin-left:6px}
     .badge-green{background:color-mix(in srgb,var(--good) 15%,transparent);color:var(--good)}
     .badge-orange{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
     ul{margin:0;padding-left:18px;color:var(--muted)} li{margin:0 0 10px}
     code{background:var(--surface-2);padding:2px 8px;border-radius:8px}
     pre{white-space:pre-wrap;word-break:break-word;background:var(--surface-2);border:1px solid var(--border);padding:14px;border-radius:14px;color:var(--muted);font-size:13px}
-    @media(max-width:1000px){.grid,.grid2,.grid3{grid-template-columns:1fr}.top{flex-direction:column}canvas{height:260px!important}}
+    @media(max-width:1100px){.grid2{grid-template-columns:repeat(2,1fr)}}
+    @media(max-width:1000px){.grid,.grid3{grid-template-columns:1fr}.top{flex-direction:column}canvas{height:280px!important}}
   </style>
 </head>
 <body>
@@ -67,7 +68,7 @@
   <header class="top">
     <div class="title">
       <h1>XGB-FL: Fraud Detection Model Dashboard</h1>
-      <p>Comparing Centralized XGBoost, Federated MLP (FedAvg), and Federated MLP with Secure Aggregation across 200,000 test transactions with 1.1% fraud rate.</p>
+      <p>Comparing Centralized XGBoost, Isolated MLP (Single Bank), Federated MLP (FedAvg), and Federated MLP with Secure Aggregation across 200,000 test transactions with 1.1% fraud rate.</p>
     </div>
     <div class="toolbar">
       <div class="status" id="status">Loading…</div>
@@ -85,6 +86,7 @@
       <p id="heroText">Fetching the latest evaluation reports from your Python scripts.</p>
       <div class="chips">
         <span class="chip" id="chipBaseline">⏳ Baseline</span>
+        <span class="chip" id="chipIsolated">⏳ Isolated</span>
         <span class="chip" id="chipFederated">⏳ FedAvg</span>
         <span class="chip" id="chipAdvanced">⏳ SecureAgg</span>
         <span class="chip" id="chipTime">Last loaded: --</span>
@@ -93,6 +95,7 @@
     <article class="card">
       <div class="eyebrow">JSON file paths (relative to FL_MAIN_PROJECT root)</div>
       <pre>baseline/logs/test/evaluation_report.json
+isolated/logs/isolated_test/evaluation_report.json
 federated/logs/test/evaluation_report.json
 adv_federated/logs/secureagg_test/evaluation_report.json</pre>
       <p class="small">Place this HTML in your <code>FL_MAIN_PROJECT</code> root folder. Each file is read live — rerun your Python evaluation scripts and click Refresh to see updated metrics.</p>
@@ -107,6 +110,11 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
       <div class="lbl">Accuracy</div>
     </article>
     <article class="card kpi">
+      <div class="tag"><span class="dot i"></span>Isolated MLP</div>
+      <div class="num" id="kpiIsoRecall">--</div>
+      <div class="lbl">Recall (single bank)</div>
+    </article>
+    <article class="card kpi">
       <div class="tag"><span class="dot f"></span>FedAvg MLP</div>
       <div class="num" id="kpiFedRecall">--</div>
       <div class="lbl">Recall</div>
@@ -116,11 +124,18 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
       <div class="num" id="kpiAdvAuc">--</div>
       <div class="lbl">ROC-AUC</div>
     </article>
-    <article class="card kpi">
-      <div class="tag">🏆 Best model</div>
-      <div class="num" id="kpiWinner" style="font-size:1rem;padding-top:6px">--</div>
-      <div class="lbl">by ROC-AUC</div>
-    </article>
+  </section>
+
+  <!-- Winner card (full-width strip) -->
+  <section class="card kpi" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+    <div>
+      <div class="tag">🏆 Best model by ROC-AUC</div>
+      <div class="num" id="kpiWinner">--</div>
+    </div>
+    <div style="text-align:right">
+      <div class="tag">🎯 Best recall (catches most fraud)</div>
+      <div class="num" id="kpiBestRecall" style="font-size:1.4rem">--</div>
+    </div>
   </section>
 
   <!-- Charts -->
@@ -139,6 +154,7 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
   <section class="grid">
     <article class="card">
       <h3>Detailed comparison table</h3>
+      <div style="overflow-x:auto">
       <table id="metricsTable">
         <thead>
           <tr>
@@ -155,14 +171,16 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
         </thead>
         <tbody></tbody>
       </table>
+      </div>
     </article>
     <article class="card">
       <h3>Dissertation findings summary</h3>
       <ul>
         <li><strong>Centralized XGBoost</strong> has full access to merged data from all banks — highest accuracy expected but requires raw data sharing (no privacy).</li>
+        <li><strong>Isolated MLP (Single Bank)</strong> trains only on one bank's local data with no collaboration. Maximum privacy, but limited by the bank's own data volume — the lower bound for federated approaches to beat.</li>
         <li><strong>Federated MLP (FedAvg)</strong> keeps data local at each bank. Only model gradients are shared, providing partial privacy.</li>
         <li><strong>Federated MLP + SecureAgg</strong> adds cryptographic masking of gradients — even the server cannot see individual bank updates. Full privacy guarantee.</li>
-        <li>The performance gap between centralized and federated models quantifies the <em>privacy cost</em> — a key finding of this dissertation.</li>
+        <li>The gap between <em>isolated</em> and <em>federated</em> quantifies the <strong>benefit of collaboration</strong>; the gap between <em>federated</em> and <em>centralized</em> quantifies the <strong>cost of privacy</strong>.</li>
         <li>Recall is prioritized over precision: missing fraud is far costlier than a false alert in banking.</li>
       </ul>
     </article>
@@ -174,14 +192,16 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
   // ── File paths ────────────────────────────────────────────────────────────
   const SOURCES = {
     baseline:  './baseline/logs/test/evaluation_report.json',
+    isolated:  './isolated/logs/isolated_test/evaluation_report.json',
     federated: './federated/logs/test/evaluation_report.json',
     advanced:  './adv_federated/logs/secureagg_test/evaluation_report.json'
   };
 
   const PRIVACY = {
-    'Centralized XGBoost': '✗ None',
-    'Federated MLP (FedAvg)': '◑ Partial',
-    'SecureAgg MLP': '✓ Full'
+    'Centralized XGBoost':       '✗ None',
+    'Isolated MLP (Single Bank)': '✓ Full (local only)',
+    'Federated MLP (FedAvg)':    '◑ Partial',
+    'SecureAgg MLP':             '✓ Full'
   };
 
   let metricsChart = null;
@@ -199,9 +219,8 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
     return r.json();
   }
 
-  // ── Normalise all three JSON schemas to a common shape ───────────────────
+  // ── Normalise all JSON schemas to a common shape ─────────────────────────
   function normalise(raw, name) {
-    // All three now share the same schema from our evaluate scripts
     return {
       name,
       threshold: raw.threshold ?? null,
@@ -214,6 +233,7 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
   function color(name) {
     const s = getComputedStyle(document.documentElement);
     if (name.includes('XGBoost'))   return s.getPropertyValue('--baseline').trim();
+    if (name.includes('Isolated'))  return s.getPropertyValue('--isolated').trim();
     if (name.includes('FedAvg'))    return s.getPropertyValue('--federated').trim();
     return s.getPropertyValue('--advanced').trim();
   }
@@ -265,68 +285,78 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
           label: m.name,
           data:  ['accuracy','precision','recall','f1_score','roc_auc','pr_auc'].map(k => +m.metrics[k] || 0),
           backgroundColor: color(m.name),
-          borderRadius: 8
+          borderRadius: 6
         }))
       },
       options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { labels: { color: text } } },
-            scales: {
-              x: { ticks:{color:muted}, grid:{color:grid} },
-              y: { min:0, max:1, ticks:{color:muted}, grid:{color:grid} }
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: text } } },
+        scales: {
+          x: { ticks:{color:muted}, grid:{color:grid} },
+          y: { min:0, max:1, ticks:{color:muted}, grid:{color:grid} }
+        }
+      }
+    });
+
+    cmChart = new Chart($('cmChart'), {
+      type: 'bar',
+      data: {
+        labels: ['True Neg (TN)','False Pos (FP)','False Neg (FN)','True Pos (TP)'],
+        datasets: models.map(m => ({
+          label: m.name,
+          data:  [m.cm.tn, m.cm.fp, m.cm.fn, m.cm.tp],
+          backgroundColor: color(m.name),
+          borderRadius: 6
+        }))
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'nearest', intersect: true },
+        plugins: {
+          legend: { labels: { color: text } },
+          tooltip: {
+            mode: 'nearest',
+            intersect: true,
+            callbacks: {
+              label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString()}`
             }
           }
-        });
-
-        cmChart = new Chart($('cmChart'), {
-          type: 'bar',
-          data: {
-            labels: ['True Neg (TN)','False Pos (FP)','False Neg (FN)','True Pos (TP)'],
-            datasets: models.map(m => ({
-              label: m.name,
-              data:  [m.cm.tn, m.cm.fp, m.cm.fn, m.cm.tp],
-              backgroundColor: color(m.name),
-              borderRadius: 8
-            }))
-          },
-          options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: {
-        mode: 'nearest',
-        intersect: true
-      },
-      plugins: {
-        legend: { labels: { color: text } },
-        tooltip: {
-          mode: 'nearest',
-          intersect: true
+        },
+        scales: {
+          x: { ticks:{color:muted}, grid:{color:grid} },
+          y: {
+            type: 'logarithmic',
+            ticks:{
+              color:muted,
+              callback: v => Number(v).toLocaleString()
+            },
+            grid:{color:grid},
+            title: { display:true, text:'count (log scale)', color: muted }
+          }
         }
-      },
-      scales: {
-        x: { ticks:{color:muted}, grid:{color:grid} },
-        y: { min:0, max:1, ticks:{color:muted}, grid:{color:grid} }
       }
-    }
-      
-      
     });
   }
 
   // ── KPIs + hero ───────────────────────────────────────────────────────────
   function updateKpis(models) {
     const base = models.find(m => m.name === 'Centralized XGBoost');
+    const iso  = models.find(m => m.name === 'Isolated MLP (Single Bank)');
     const fed  = models.find(m => m.name === 'Federated MLP (FedAvg)');
     const adv  = models.find(m => m.name === 'SecureAgg MLP');
 
     $('kpiBaseAcc').textContent   = fmtPct(base?.metrics.accuracy);
+    $('kpiIsoRecall').textContent = fmtPct(iso?.metrics.recall);
     $('kpiFedRecall').textContent = fmtPct(fed?.metrics.recall);
     $('kpiAdvAuc').textContent    = fmt(adv?.metrics.roc_auc);
 
     const winner = [...models].sort((a,b) => (+b.metrics.roc_auc||0) - (+a.metrics.roc_auc||0))[0];
-    $('kpiWinner').textContent = `${winner.name}\n(AUC ${fmt(winner.metrics.roc_auc)})`;
+    $('kpiWinner').textContent = `${winner.name} — AUC ${fmt(winner.metrics.roc_auc)}`;
 
     const bestRecall = [...models].sort((a,b) => (+b.metrics.recall||0) - (+a.metrics.recall||0))[0];
+    $('kpiBestRecall').textContent = `${bestRecall.name} — ${fmtPct(bestRecall.metrics.recall)}`;
+
     $('heroTitle').textContent = `${winner.name} leads AUC · ${bestRecall.name} leads recall`;
     $('heroText').textContent  =
       `Test set: 200,000 transactions · Fraud rate: 1.10% · ` +
@@ -342,14 +372,16 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
 
     const results = await Promise.allSettled([
       fetchJson(SOURCES.baseline),
+      fetchJson(SOURCES.isolated),
       fetchJson(SOURCES.federated),
       fetchJson(SOURCES.advanced)
     ]);
 
     const defs = [
-      { id:'chipBaseline',  name:'Centralized XGBoost',    label:'Baseline' },
-      { id:'chipFederated', name:'Federated MLP (FedAvg)', label:'FedAvg' },
-      { id:'chipAdvanced',  name:'SecureAgg MLP',          label:'SecureAgg' }
+      { id:'chipBaseline',  name:'Centralized XGBoost',        label:'Baseline' },
+      { id:'chipIsolated',  name:'Isolated MLP (Single Bank)', label:'Isolated' },
+      { id:'chipFederated', name:'Federated MLP (FedAvg)',     label:'FedAvg' },
+      { id:'chipAdvanced',  name:'SecureAgg MLP',              label:'SecureAgg' }
     ];
 
     const models = [];
@@ -378,8 +410,8 @@ adv_federated/logs/secureagg_test/evaluation_report.json</pre>
     buildCharts(models);
 
     $('status').textContent = anyFailed
-      ? `Loaded ${models.length}/3 files (some missing)`
-      : 'All 3 models loaded successfully';
+      ? `Loaded ${models.length}/4 files (some missing)`
+      : 'All 4 models loaded successfully';
   }
 
   // ── Controls ──────────────────────────────────────────────────────────────

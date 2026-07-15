@@ -1,20 +1,22 @@
 {
-    "model": "SecureAgg FedAvg (Best Model)",
+    "model": "SecureAgg Federated MLP",
+    "model_file": "C:\\Users\\Akhitha P\\OneDrive\\Desktop\\fl_main_project\\adv_federated\\models\\best_dh_secureagg_model.json",
+    "scaler_file": "C:\\Users\\Akhitha P\\OneDrive\\Desktop\\fl_main_project\\adv_federated\\secure_scaler.pkl",
     "test_samples": 250000,
     "fraud_rate": 0.01102,
-    "threshold": 0.3474493710549474,
+    "threshold": 0.16675439154051383,
     "metrics": {
-        "accuracy": 0.837828,
-        "precision": 0.05223243909375296,
-        "recall": 0.8,
-        "f1_score": 0.0980623345420569,
-        "roc_auc": 0.8966436041694904,
-        "pr_auc": 0.14426099131962664
+        "accuracy": 0.910852,
+        "precision": 0.09219976616001337,
+        "recall": 0.8014519056261343,
+        "f1_score": 0.165374677002584,
+        "roc_auc": 0.923439352114017,
+        "pr_auc": 0.1683289637799817
     },
     "confusion_matrix": {
-        "tn": 207253,
-        "fp": 39992,
-        "fn": 551,
-        "tp": 2204
+        "tn": 225505,
+        "fp": 21740,
+        "fn": 547,
+        "tp": 2208
     }
 }

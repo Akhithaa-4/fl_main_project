@@ -12,12 +12,10 @@
   .header h1{font-size:18px;font-weight:600;color:#fff}
   .header p{font-size:12px;color:#64748b;margin-top:2px}
   .badge{font-size:11px;padding:3px 10px;border-radius:20px;background:#6c63ff22;color:#a78bfa;border:1px solid #6c63ff44;margin-left:auto}
-
   .main{display:grid;grid-template-columns:420px 1fr;gap:0;height:calc(100vh - 65px)}
 
   /* LEFT PANEL */
   .left-panel{background:#13151f;border-right:1px solid #1e2035;overflow-y:auto;padding:20px}
-
   .section-title{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#475569;margin-bottom:10px}
 
   /* Model selector */
@@ -31,8 +29,13 @@
   .model-chip-name{font-size:13px;font-weight:500;color:#e2e8f0}
   .model-chip-sub{font-size:11px;color:#475569;margin-top:1px}
 
-  /* Sample cases */
-  .sample-grid{display:flex;flex-direction:column;gap:6px;margin-bottom:20px}
+  /* Sample cases pagination */
+  .sample-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .page-controls{display:flex;align-items:center;gap:6px}
+  .page-btn{background:#1a1d2e;border:1px solid #1e2035;color:#94a3b8;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:12px;transition:all 0.15s}
+  .page-btn:hover:not(:disabled){border-color:#6c63ff;color:#a78bfa}
+  .page-btn:disabled{opacity:0.35;cursor:not-allowed}
+  .page-info{font-size:11px;color:#475569}
   .sample-card{padding:10px 12px;border-radius:8px;border:1px solid #1e2035;background:#1a1d2e;cursor:pointer;transition:all 0.15s}
   .sample-card:hover{border-color:#3d4270;background:#1e2238}
   .sample-card-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
@@ -66,19 +69,17 @@
 
   /* RIGHT PANEL */
   .right-panel{background:#0f1117;overflow-y:auto;padding:24px}
-
   .results-header{display:flex;align-items:center;gap:10px;margin-bottom:20px}
   .results-header h2{font-size:16px;font-weight:600;color:#fff}
 
-  .results-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-bottom:24px}
+  .results-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:24px}
 
   .result-card{border-radius:12px;border:1px solid #1e2035;background:#13151f;padding:20px;transition:all 0.2s}
   .result-card.fraud-card{border-color:#ef444455;background:#ef444408}
   .result-card.legit-card{border-color:#22c55e55;background:#22c55e08}
-  .result-card.loading-card{opacity:0.6}
 
   .result-card-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-  .result-model-name{font-size:13px;font-weight:600;color:#e2e8f0}
+  .result-model-name{font-size:13px;font-weight:600}
   .result-badge{font-size:11px;padding:3px 10px;border-radius:20px;font-weight:600}
   .badge-fraud{background:#ef444422;color:#f87171;border:1px solid #ef444444}
   .badge-legit{background:#22c55e22;color:#4ade80;border:1px solid #22c55e44}
@@ -97,14 +98,12 @@
   .risk-tag{font-size:10px;padding:2px 8px;border-radius:10px;background:#f59e0b22;color:#fbbf24;border:1px solid #f59e0b44}
 
   /* Comparison bar */
-  .comparison-section{margin-top:8px}
   .comparison-title{font-size:13px;font-weight:600;color:#e2e8f0;margin-bottom:12px}
   .comparison-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}
-  .comparison-model{font-size:12px;color:#94a3b8;width:130px;flex-shrink:0}
+  .comparison-model{font-size:12px;color:#94a3b8;width:145px;flex-shrink:0}
   .comparison-bar-bg{flex:1;height:8px;background:#1e2035;border-radius:4px;overflow:hidden}
   .comparison-bar-fill{height:100%;border-radius:4px;transition:width 0.5s ease}
   .comparison-pct{font-size:12px;font-weight:600;width:45px;text-align:right}
-  .comparison-verdict{font-size:10px;padding:1px 6px;border-radius:8px;margin-left:4px}
 
   /* Empty state */
   .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:60%;gap:12px;color:#475569}
@@ -117,7 +116,8 @@
   .agreement-box{padding:12px 16px;border-radius:8px;border:1px solid #1e2035;background:#13151f;margin-top:16px}
   .agreement-title{font-size:12px;font-weight:600;margin-bottom:6px}
   .agreement-text{font-size:12px;color:#64748b;line-height:1.6}
-  .agree{color:#4ade80} .disagree{color:#f87171}
+  .agree{color:#4ade80}
+  .disagree{color:#f87171}
 
   ::-webkit-scrollbar{width:4px}
   ::-webkit-scrollbar-track{background:#0f1117}
@@ -130,27 +130,28 @@
   <div class="header-icon">🛡</div>
   <div>
     <h1>XGB-FL Fraud Detection</h1>
-    <p>Real-time transaction scoring across three models</p>
+    <p>Real-time transaction scoring across four models</p>
   </div>
   <span class="badge" id="status-badge">Checking models...</span>
 </div>
 
 <div class="main">
 
-  <!-- LEFT PANEL -->
+  <!-- ── LEFT PANEL ── -->
   <div class="left-panel">
 
-    <!-- Model selector -->
     <p class="section-title">Select models to compare</p>
     <div class="model-selector">
-      <label class="model-chip active" id="chip-xgboost">
-        <input type="checkbox" value="xgboost" checked onchange="updateChip(this)">
-        <div class="model-dot" style="background:#60a5fa"></div>
+
+      <label class="model-chip active" id="chip-isolated">
+        <input type="checkbox" value="isolated" checked onchange="updateChip(this)">
+        <div class="model-dot" style="background:#f97316"></div>
         <div class="model-chip-info">
-          <div class="model-chip-name">Centralized XGBoost</div>
-          <div class="model-chip-sub">Full data · No privacy · Upper bound</div>
+          <div class="model-chip-name">Isolated MLP (Bank 1)</div>
+          <div class="model-chip-sub">Single bank · No collaboration · Lower bound</div>
         </div>
       </label>
+
       <label class="model-chip active" id="chip-fedavg">
         <input type="checkbox" value="fedavg" checked onchange="updateChip(this)">
         <div class="model-dot" style="background:#34d399"></div>
@@ -159,6 +160,7 @@
           <div class="model-chip-sub">5 banks · No raw sharing · No masking</div>
         </div>
       </label>
+
       <label class="model-chip active" id="chip-secureagg">
         <input type="checkbox" value="secureagg" checked onchange="updateChip(this)">
         <div class="model-dot" style="background:#c084fc"></div>
@@ -167,19 +169,34 @@
           <div class="model-chip-sub">5 banks · DH masking · Full privacy</div>
         </div>
       </label>
+
+      <label class="model-chip active" id="chip-xgboost">
+        <input type="checkbox" value="xgboost" checked onchange="updateChip(this)">
+        <div class="model-dot" style="background:#60a5fa"></div>
+        <div class="model-chip-info">
+          <div class="model-chip-name">Centralized XGBoost</div>
+          <div class="model-chip-sub">Full data · No privacy · Upper bound</div>
+        </div>
+      </label>
+
     </div>
 
     <hr class="divider">
 
-    <!-- Sample cases -->
-    <p class="section-title">Sample transactions from test set</p>
+    <div class="sample-header">
+      <p class="section-title" style="margin-bottom:0">Sample transactions from test set</p>
+      <div class="page-controls">
+        <button class="page-btn" id="prev-page" onclick="changePage(-1)" disabled>&#8592;</button>
+        <span class="page-info" id="page-info">Page 1</span>
+        <button class="page-btn" id="next-page" onclick="changePage(1)">&#8594;</button>
+      </div>
+    </div>
     <div class="sample-grid" id="sample-grid">
       <div style="font-size:12px;color:#475569;text-align:center;padding:20px">Loading samples...</div>
     </div>
 
     <hr class="divider">
 
-    <!-- Manual form -->
     <p class="section-title">Or enter transaction manually</p>
 
     <div class="form-section">
@@ -207,7 +224,7 @@
         <div class="field"><label>Zip count (4w)</label><input type="number" id="zip_count_4w" value="800"></div>
         <div class="field"><label>Bank branch count 8w</label><input type="number" id="bank_branch_count_8w" value="5"></div>
         <div class="field"><label>DOB distinct emails 4w</label><input type="number" id="date_of_birth_distinct_emails_4w" value="1"></div>
-        <div class="field"><label>Device distinct emails 8w</label><input type="number" id="device_distinct_emails_8w" value="1"></div>
+        <div class="field"><label>Device distinct emails</label><input type="number" id="device_distinct_emails_8w" value="1"></div>
         <div class="field"><label>Intended balcon amt</label><input type="number" id="intended_balcon_amount" value="0"></div>
       </div>
     </div>
@@ -246,7 +263,7 @@
 
   </div>
 
-  <!-- RIGHT PANEL -->
+  <!-- ── RIGHT PANEL ── -->
   <div class="right-panel" id="right-panel">
     <div class="empty-state">
       <div class="empty-icon">🛡</div>
@@ -258,41 +275,55 @@
 </div>
 
 <script>
-// ── State ────────────────────────────────────────────────────
+// ── Model colours and names ──────────────────────────────────
 const MODEL_COLORS = {
-  xgboost:  {color:'#60a5fa', name:'Centralized XGBoost'},
+  isolated: {color:'#f97316', name:'Isolated MLP (Bank 1)'},
   fedavg:   {color:'#34d399', name:'FedAvg MLP'},
   secureagg:{color:'#c084fc', name:'SecureAgg MLP'},
+  xgboost:  {color:'#60a5fa', name:'Centralized XGBoost'},
 };
 
-let lastResults = null;
+let currentPage = 1;
 
 // ── Model status ─────────────────────────────────────────────
 async function checkStatus(){
   try{
     const r = await fetch('/model_status');
     const d = await r.json();
-    const loaded = Object.values(d).filter(v=>v==='loaded').length;
+    const loaded = Object.values(d).filter(v=>{
+      const val = typeof v === 'object' ? v.status : v;
+      return val === 'loaded';
+    }).length;
+    const total = Object.keys(d).length;
     const badge = document.getElementById('status-badge');
-    badge.textContent = `${loaded}/3 models loaded`;
-    badge.style.background = loaded===3?'#22c55e22':'#f59e0b22';
-    badge.style.color       = loaded===3?'#4ade80':'#fbbf24';
-    badge.style.borderColor = loaded===3?'#22c55e44':'#f59e0b44';
+    badge.textContent = `${loaded}/${total} models loaded`;
+    badge.style.background = loaded===total?'#22c55e22':'#f59e0b22';
+    badge.style.color       = loaded===total?'#4ade80':'#fbbf24';
+    badge.style.borderColor = loaded===total?'#22c55e44':'#f59e0b44';
   }catch(e){
     document.getElementById('status-badge').textContent='Server offline';
   }
 }
 
-// ── Sample cases ─────────────────────────────────────────────
-async function loadSamples(){
+// ── Sample cases with pagination ─────────────────────────────
+async function loadSamples(page=1){
+  const grid = document.getElementById('sample-grid');
+  grid.innerHTML = '<div style="font-size:12px;color:#475569;text-align:center;padding:20px">Loading...</div>';
   try{
-    const r = await fetch('/sample_cases');
+    const r = await fetch(`/sample_cases?page=${page}`);
     const d = await r.json();
     if(d.error){ renderSampleError(d.error); return; }
-    renderSamples(d.cases);
+    renderSamples(d.cases, page);
+    document.getElementById('page-info').textContent = `Page ${page}`;
+    document.getElementById('prev-page').disabled = (page <= 1);
   }catch(e){
     renderSampleError('Could not load — run Flask server first');
   }
+}
+
+function changePage(dir){
+  currentPage = Math.max(1, currentPage + dir);
+  loadSamples(currentPage);
 }
 
 function renderSamples(cases){
@@ -340,7 +371,6 @@ function fillForm(data){
     if(el && data[f]!==undefined) el.value = data[f];
   });
 
-  // Categorical
   const setSelect = (id, val) => {
     const el = document.getElementById(id);
     if(el && val!==undefined){
@@ -348,7 +378,6 @@ function fillForm(data){
     }
   };
 
-  // Detect payment type from one-hot
   ['AA','AB','AC','AD','AE'].forEach(pt=>{
     if(data[`payment_type_${pt}`]==1) setSelect('payment_type', pt);
   });
@@ -419,14 +448,14 @@ function updateChip(cb){
 // ── Risk signals ─────────────────────────────────────────────
 function getRiskSignals(data){
   const risks=[];
-  if(data.foreign_request==1)   risks.push('Foreign request');
-  if(data.email_is_free==1)     risks.push('Free email provider');
-  if(data.phone_home_valid==0)  risks.push('Home phone invalid');
-  if(data.phone_mobile_valid==0)risks.push('Mobile phone invalid');
-  if(data.velocity_6h>8000)     risks.push('High 6h velocity');
-  if(data.velocity_24h>15000)   risks.push('High 24h velocity');
-  if(data.credit_risk_score<0)  risks.push('Negative credit score');
-  if(data.days_since_request>15)risks.push('Delayed application');
+  if(data.foreign_request==1)    risks.push('Foreign request');
+  if(data.email_is_free==1)      risks.push('Free email provider');
+  if(data.phone_home_valid==0)   risks.push('Home phone invalid');
+  if(data.phone_mobile_valid==0) risks.push('Mobile phone invalid');
+  if(data.velocity_6h>8000)      risks.push('High 6h velocity');
+  if(data.velocity_24h>15000)    risks.push('High 24h velocity');
+  if(data.credit_risk_score<0)   risks.push('Negative credit score');
+  if(data.days_since_request>15) risks.push('Delayed application');
   if(data.device_distinct_emails_8w>2) risks.push('Multiple device emails');
   if(data.date_of_birth_distinct_emails_4w>1) risks.push('DOB multi-email');
   if(data.name_email_similarity<0.2) risks.push('Low name-email match');
@@ -454,7 +483,6 @@ async function runPrediction(){
       body: JSON.stringify(data)
     });
     const result = await resp.json();
-    lastResults = result.results;
     renderResults(result.results, data);
   }catch(e){
     panel.innerHTML=`<div style="padding:40px;color:#ef4444;font-size:14px">Error: ${e.message}<br><br><span style="color:#475569;font-size:12px">Make sure the Flask server is running on port 5001.</span></div>`;
@@ -470,22 +498,20 @@ function renderResults(results, formData){
   const risks = getRiskSignals(formData);
   const actualLabel = window.currentActualLabel;
 
-  // Header
   let html = `<div class="results-header">
     <h2>Prediction results</h2>
-    ${actualLabel!==undefined?`<span style="font-size:12px;padding:3px 10px;border-radius:20px;${actualLabel===1?'background:#ef444422;color:#f87171;border:1px solid #ef444444':'background:#22c55e22;color:#4ade80;border:1px solid #22c55e44'}">
+    ${actualLabel!==undefined ? `<span style="font-size:12px;padding:3px 10px;border-radius:20px;${actualLabel===1?'background:#ef444422;color:#f87171;border:1px solid #ef444444':'background:#22c55e22;color:#4ade80;border:1px solid #22c55e44'}">
       Actual: ${actualLabel===1?'FRAUD':'LEGITIMATE'}
-    </span>`:''}
+    </span>` : ''}
   </div>`;
 
   // Result cards
   html += '<div class="results-grid">';
   for(const [modelKey, res] of Object.entries(results)){
-    const mc = MODEL_COLORS[modelKey];
+    const mc = MODEL_COLORS[modelKey] || {color:'#94a3b8', name:modelKey};
     const isFraud = res.verdict==='FRAUD';
     const prob = res.probability;
     const barColor = isFraud?'#ef4444':'#22c55e';
-    const cardClass = res.error?'':'(isFraud?"fraud-card":"legit-card")';
 
     html += `<div class="result-card ${res.error?'':''}${isFraud?'fraud-card':'legit-card'}">
       <div class="result-card-header">
@@ -505,7 +531,7 @@ function renderResults(results, formData){
         <div class="prob-label">fraud probability</div>
       </div>
       <div class="prob-bar-bg">
-        <div class="prob-bar-fill" style="width:${prob}%;background:${barColor}"></div>
+        <div class="prob-bar-fill" style="width:${Math.min(prob,100)}%;background:${barColor}"></div>
       </div>
       <div class="threshold-line">
         <span>0%</span>
@@ -520,42 +546,40 @@ function renderResults(results, formData){
         <div class="risk-tags">${risks.map(r=>`<span class="risk-tag">${r}</span>`).join('')}</div>
       </div>`;
     }
-
     html+='</div>';
   }
   html+='</div>';
 
-  // Comparison bar chart
+  // Comparison bar
   const validResults = Object.entries(results).filter(([,r])=>!r.error && r.probability!==null);
   if(validResults.length>1){
     html+=`<div style="background:#13151f;border:1px solid #1e2035;border-radius:12px;padding:20px;margin-bottom:16px">
       <div class="comparison-title">Model agreement comparison</div>`;
 
     validResults.forEach(([key, res])=>{
-      const mc = MODEL_COLORS[key];
+      const mc = MODEL_COLORS[key] || {color:'#94a3b8', name:key};
       const isFraud = res.verdict==='FRAUD';
       const barColor = isFraud?'#ef4444':'#22c55e';
       html+=`<div class="comparison-row">
         <div class="comparison-model" style="color:${mc.color}">${mc.name}</div>
         <div class="comparison-bar-bg">
-          <div class="comparison-bar-fill" style="width:${res.probability}%;background:${barColor}"></div>
+          <div class="comparison-bar-fill" style="width:${Math.min(res.probability,100)}%;background:${barColor}"></div>
         </div>
         <div class="comparison-pct" style="color:${barColor}">${res.probability.toFixed(1)}%</div>
-        <span class="comparison-verdict ${isFraud?'badge-fraud':'badge-legit'} result-badge">${res.verdict}</span>
+        <span class="result-badge ${isFraud?'badge-fraud':'badge-legit'}" style="margin-left:4px">${res.verdict}</span>
       </div>`;
     });
 
-    // Agreement analysis
-    const verdicts = validResults.map(([,r])=>r.verdict);
-    const allSame  = verdicts.every(v=>v===verdicts[0]);
+    const verdicts   = validResults.map(([,r])=>r.verdict);
+    const allSame    = verdicts.every(v=>v===verdicts[0]);
     const fraudCount = verdicts.filter(v=>v==='FRAUD').length;
 
     html+=`<div class="agreement-box" style="margin-top:12px">
       <div class="agreement-title">${allSame?'✅ All models agree':'⚠️ Models disagree'}</div>
       <div class="agreement-text">
         ${allSame
-          ? `All ${verdicts.length} selected models predict <strong class="${verdicts[0]==='FRAUD'?'disagree':'agree'}">${verdicts[0]}</strong> for this transaction. High confidence result.`
-          : `${fraudCount} of ${verdicts.length} models flag this as <strong class="disagree">FRAUD</strong>. Disagreement may indicate a borderline case near the decision boundary. Recommend manual review.`
+          ? `All ${verdicts.length} selected models predict <strong class="${verdicts[0]==='FRAUD'?'disagree':'agree'}">${verdicts[0]}</strong>. High confidence result.`
+          : `${fraudCount} of ${verdicts.length} models flag this as <strong class="disagree">FRAUD</strong>. Borderline case — recommend manual review.`
         }
         ${actualLabel!==undefined
           ? `<br><br>Actual label: <strong class="${actualLabel===1?'disagree':'agree'}">${actualLabel===1?'FRAUD':'LEGITIMATE'}</strong>`
@@ -567,13 +591,12 @@ function renderResults(results, formData){
 
   // Privacy note
   html+=`<div style="background:#6c63ff11;border:1px solid #6c63ff33;border-radius:8px;padding:14px 16px">
-    <div style="font-size:12px;font-weight:600;color:#a78bfa;margin-bottom:4px">🔒 Privacy comparison</div>
-    <div style="font-size:12px;color:#64748b;line-height:1.7">
-      <strong style="color:#60a5fa">XGBoost</strong> requires all raw transaction data at a central server —
-      violates banking data regulations.<br>
-      <strong style="color:#34d399">FedAvg</strong> keeps raw data local but model updates are visible to the server.<br>
-      <strong style="color:#c084fc">SecureAgg</strong> masks individual updates via Diffie-Hellman —
-      server sees only the aggregate. Full privacy guaranteed.
+    <div style="font-size:12px;font-weight:600;color:#a78bfa;margin-bottom:6px">🔒 Privacy comparison</div>
+    <div style="font-size:12px;color:#64748b;line-height:1.8">
+      <strong style="color:#f97316">Isolated MLP</strong> — single bank only, no collaboration, no data sharing. Lower bound baseline.<br>
+      <strong style="color:#34d399">FedAvg</strong> — 5 banks collaborate, raw data stays local, but model updates visible to server.<br>
+      <strong style="color:#c084fc">SecureAgg</strong> — FedAvg + DH masking. Server sees aggregate only. Full privacy guaranteed.<br>
+      <strong style="color:#60a5fa">XGBoost</strong> — all raw data merged at central server. Not feasible under banking regulations.
     </div>
   </div>`;
 
@@ -583,7 +606,7 @@ function renderResults(results, formData){
 
 // ── Init ─────────────────────────────────────────────────────
 checkStatus();
-loadSamples();
+loadSamples(1);
 </script>
 </body>
 </html>
